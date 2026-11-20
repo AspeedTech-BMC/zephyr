@@ -788,6 +788,11 @@ static int aspeed_udc_ep_clear_halt(const struct device *dev,
 
 	cfg->stat.halted = false;
 
+	/* Start the transfers queued while the endpoint was halted */
+	if (hw_ep != 0) {
+		aspeed_udc_start_next(dev, cfg->addr);
+	}
+
 	return 0;
 }
 
