@@ -701,7 +701,6 @@ static int aspeed_hash_session_setup(const struct device *dev,
 	}
 
 	data = &state->data;
-	state->in_use = true;
 
 	data->method = HASH_CMD_ACC_MODE | HACE_SHA_BE_EN | HACE_SG_EN;
 	switch (algo) {
@@ -769,6 +768,7 @@ static int aspeed_hash_session_setup(const struct device *dev,
 	data->bufcnt = 0;
 	data->digcnt[0] = 0;
 	data->digcnt[1] = 0;
+	state->in_use = true;
 
 	return 0;
 }
