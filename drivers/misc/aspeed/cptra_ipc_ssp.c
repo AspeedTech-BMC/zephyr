@@ -114,7 +114,7 @@ int cptra_ipc_trigger(enum cptra_ipc_cmd cmd, void *input, int input_size)
 	cache_data_flush_all();
 
 	data[0] = (uint32_t)cmd;
-	for (int i = 0; i < input_size / 4 && i < 8; i++) {
+	for (int i = 0; i < input_size / 4 && i < (int)ARRAY_SIZE(data) - 1; i++) {
 		data[i + 1] = p32[i];
 	}
 
