@@ -188,6 +188,7 @@ LOG_MODULE_REGISTER(otp_ast2700, CONFIG_LOG_DEFAULT_LEVEL);
 #define OTP_RBP_CALIP_SVN		0x188
 #define OTP_RBP_CALIP_KEYRETIRE		0x18C
 #define OTP_PUF				0x1A0
+#define OTP_CALIPTRA_OWNER_KEY		0x1D0
 
 #define OTP_TIMEOUT_US			10000
 
@@ -630,6 +631,17 @@ static int aspeed_otp_get_region_protect(const struct device *dev, struct otp_re
 	prot->rbp_calip_svn = sys_read32(cfg->base + OTP_RBP_CALIP_SVN);
 	prot->rbp_calip_keyretire = sys_read32(cfg->base + OTP_RBP_CALIP_KEYRETIRE);
 	prot->puf = sys_read32(cfg->base + OTP_PUF);
+
+	return 0;
+}
+
+/* Assumes the AST2700 OTPMISCREG layout - see the comment above aspeed_otp_get_region_protect(). */
+static int aspeed_otp_get_rbp_info(const struct device *dev, struct otp_rbp_info *info)
+{
+	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+
+	info->caliptra_owner_key_id = sys_read32(cfg->base + OTP_CALIPTRA_OWNER_KEY) &
+				       GENMASK(15, 0);
 
 	return 0;
 }
@@ -1090,6 +1102,7 @@ static struct otp_driver_api otp_funcs = {
 	.addr_to_region = aspeed_otp_addr_to_region,
 	.read_ecc_code = aspeed_otp_read_ecc_code,
 	.get_region_protect = aspeed_otp_get_region_protect,
+	.get_rbp_info = aspeed_otp_get_rbp_info,
 };
 
 static const struct otp_ast27xx_config otp_ast27xx_config = {

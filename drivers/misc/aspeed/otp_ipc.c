@@ -59,6 +59,7 @@ static const uint8_t otp_ipc_op_allowed_masters[] = {
 	[OTP_IPC_OP_GET_ROM_PATCH_VERSION] = OTP_IPC_MASTERS_ALL,
 	[OTP_IPC_OP_READ_ECC_CODE] = OTP_IPC_MASTERS_ALL,
 	[OTP_IPC_OP_GET_REGION_PROTECT] = OTP_IPC_MASTERS_ALL,
+	[OTP_IPC_OP_GET_RBP_INFO] = OTP_IPC_MASTERS_ALL,
 };
 
 /*
@@ -368,6 +369,14 @@ static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 			status = otp_region_protect_group_slice(&prot, count, vals, &n);
 		if (status == 0)
 			memcpy(&resp[1], vals, n * sizeof(uint32_t));
+		break;
+	}
+	case OTP_IPC_OP_GET_RBP_INFO: {
+		struct otp_rbp_info info;
+
+		status = otp_get_rbp_info(dev, &info);
+		if (status == 0)
+			resp[1] = info.caliptra_owner_key_id;
 		break;
 	}
 	default:

@@ -78,6 +78,11 @@
  * OTPMISCREG region-protect register values (struct otp_region_protect has
  * 33 fields - too many for one 8-word message - so the CA35 client fetches
  * it one group at a time; see enum otp_region_protect_group).
+ *
+ * GET_RBP_INFO request:  word1 = pack(OTP_IPC_OP_GET_RBP_INFO, 0)
+ * GET_RBP_INFO response: word0 = status, word1 = caliptra_owner_key_id
+ * (OTPMISCREG 0x1D0[15:0]) - mirrors struct otp_rbp_info's one field today;
+ * more fields may land in later response words as that struct grows.
  */
 
 #define IPC_CHANNEL_ID_OTP		2
@@ -94,6 +99,7 @@ enum otp_ipc_op {
 	OTP_IPC_OP_GET_ROM_PATCH_VERSION,
 	OTP_IPC_OP_READ_ECC_CODE,
 	OTP_IPC_OP_GET_REGION_PROTECT,
+	OTP_IPC_OP_GET_RBP_INFO,
 };
 
 /*

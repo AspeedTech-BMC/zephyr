@@ -18,6 +18,7 @@
 
 struct otp_info_cb;
 struct otp_region_protect;
+struct otp_rbp_info;
 
 /* The API a otp driver should implement */
 __subsystem struct otp_driver_api {
@@ -110,6 +111,12 @@ __subsystem struct otp_driver_api {
 	 * raw, undecoded) in one call. See struct otp_region_protect.
 	 */
 	int (*get_region_protect)(const struct device *dev, struct otp_region_protect *prot);
+
+	/*
+	 * Misc RBP-related status not stored as a plain OTP word, each read
+	 * from its own OTPMISCREG register. See struct otp_rbp_info.
+	 */
+	int (*get_rbp_info)(const struct device *dev, struct otp_rbp_info *info);
 };
 
 /*
@@ -159,6 +166,21 @@ struct otp_region_protect {
 	uint32_t rbp_calip_svn;
 	uint32_t rbp_calip_keyretire;
 	uint32_t puf;
+};
+
+/*
+ * Used with get_rbp_info()/otp_get_rbp_info(). Miscellaneous RBP-related
+ * status that isn't stored as a plain OTP word - more fields are added
+ * here as needed.
+ *
+ * Must stay in lockstep with the identically-shaped struct otp_rbp_info in
+ * u-boot/CA35's arch/arm/include/asm/arch-aspeed/otp_ast2700.h - over IPC,
+ * otp_ipc.c returns this one field in OTP_IPC_OP_GET_RBP_INFO's response
+ * word1, and the CA35 client copies it straight into its own matching
+ * struct.
+ */
+struct otp_rbp_info {
+	uint32_t caliptra_owner_key_id;	/* OTPMISCREG 0x1D0[15:0]: REG_CALIPTRA_OWNER_KEY */
 };
 
 /* Values for set_read_mode()/otp_set_read_mode() */
@@ -578,6 +600,23 @@ static inline int otp_get_region_protect(const struct device *dev, struct otp_re
 	api = (struct otp_driver_api *)dev->api;
 
 	return api->get_region_protect(dev, prot);
+}
+
+/**
+ * @brief Get misc RBP-related status (see struct otp_rbp_info)
+ *
+ * @param  dev   Pointer to the device structure for the driver instance.
+ * @param  info  Filled in with each field's current value.
+ *
+ * @return 0 on success, negative errno code on fail.
+ */
+static inline int otp_get_rbp_info(const struct device *dev, struct otp_rbp_info *info)
+{
+	struct otp_driver_api *api;
+
+	api = (struct otp_driver_api *)dev->api;
+
+	return api->get_rbp_info(dev, info);
 }
 
 #endif /* ZEPHYR_INCLUDE_DRIVERS_MISC_ASPEED_OTP_H_ */
