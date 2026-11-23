@@ -539,61 +539,79 @@ static int aspeed_hash_compute(struct hash_ctx *ctx, struct hash_pkt *pkt, bool 
 static int aspeed_hash_digest_hmac(struct hash_ctx *ctx, struct hash_pkt *pkt)
 {
 	DEV_HASH_DATA(ctx->device);
-	struct aspeed_hash_ctx *data = &state->data;
-	int bs = data->block_size;
-	int ds = ctx->digest_size;
-	int len;
+	uint8_t hash1[SHA512_DIGEST_SIZE];
 	int rc;
+	struct aspeed_hash_ctx *data = &state->data;
+	struct hash_pkt ipad_pkt = {
+		.in_buf = data->hmac_data.ipad,
+		.in_len = data->block_size,
+	};
+	struct hash_pkt msg_pkt = {
+		.in_buf = pkt->in_buf,
+		.in_len = pkt->in_len,
+	};
+	struct hash_pkt final_pkt = {
+		.out_buf = hash1,
+	};
+	struct hash_pkt opad_pkt = {
+		.in_buf = data->hmac_data.opad,
+		.in_len = data->block_size,
+	};
+	struct hash_pkt hash1_pkt = {
+		.in_buf = hash1,
+		.in_len = ctx->digest_size,
+	};
+	struct hash_pkt final_pkt2 = {
+		.out_buf = pkt->out_buf,
+	};
 
-	/* H(ipad + message) */
-	data->digcnt[0] = bs;
-	data->bufcnt = bs;
-	memcpy(data->buffer, data->hmac_data.ipad, bs);
-
-	len = data->bufcnt + pkt->in_len;
-	if (len > HASH_TMP_BUFF_SIZE) {
-		LOG_ERR("%s: data buffer Out-of-Range, bufcnt:0x%x, in_len:0x%x\n",
-			__func__, data->bufcnt, pkt->in_len);
-		return -EINVAL;
-	}
-
-	memcpy(data->buffer + data->bufcnt, pkt->in_buf, pkt->in_len);
-	data->digcnt[0] += pkt->in_len;
-	data->bufcnt += pkt->in_len;
-
-	aspeed_ahash_fill_padding(data, 0);
-
-	/* Use Initial Vector */
+	/* H(ipad + message), streamed so bufcnt never exceeds one block. */
+	data->bufcnt = 0;
+	data->digcnt[0] = 0;
+	data->digcnt[1] = 0;
 	memcpy(data->digest, data->iv, data->iv_size);
 
-	/* Direct Access Mode / ACC Mode */
-	data->method &= ~(HACE_SG_EN);
-	rc = hash_trigger((struct device *)ctx->device, data, data->bufcnt);
+	rc = aspeed_hash_update(ctx, &ipad_pkt);
+	if (rc) {
+		LOG_ERR("%s: ipad update failed, rc=%d\n", __func__, rc);
+		goto end;
+	}
+
+	rc = aspeed_hash_update(ctx, &msg_pkt);
+	if (rc) {
+		LOG_ERR("%s: message update failed, rc=%d\n", __func__, rc);
+		goto end;
+	}
+
+	rc = aspeed_hash_final(ctx, &final_pkt);
 	if (rc) {
 		LOG_ERR("%s: hash 1 failed, rc=%d\n", __func__, rc);
 		goto end;
 	}
 
-	/* H(opad + hash sum 1) */
-	data->digcnt[0] = bs + ds;
-	data->bufcnt = bs + ds;
-
-	memcpy(data->buffer, data->hmac_data.opad, bs);
-	memcpy(data->buffer + bs, data->digest, ds);
-	len = data->bufcnt;
-
-	aspeed_ahash_fill_padding(data, 0);
-
-	/* Use Initial Vector */
+	/* H(opad + hash1): fresh hash, not a continuation of round 1. */
+	data->bufcnt = 0;
+	data->digcnt[0] = 0;
+	data->digcnt[1] = 0;
 	memcpy(data->digest, data->iv, data->iv_size);
 
-	rc = hash_trigger((struct device *)ctx->device, data, data->bufcnt);
+	rc = aspeed_hash_update(ctx, &opad_pkt);
+	if (rc) {
+		LOG_ERR("%s: opad update failed, rc=%d\n", __func__, rc);
+		goto end;
+	}
+
+	rc = aspeed_hash_update(ctx, &hash1_pkt);
+	if (rc) {
+		LOG_ERR("%s: hash1 update failed, rc=%d\n", __func__, rc);
+		goto end;
+	}
+
+	rc = aspeed_hash_final(ctx, &final_pkt2);
 	if (rc) {
 		LOG_ERR("%s: hash 2 failed, rc=%d\n", __func__, rc);
 		goto end;
 	}
-
-	memcpy(pkt->out_buf, data->digest, ds);
 
 end:
 	return rc;
@@ -603,28 +621,25 @@ static int aspeed_hash_digest(struct hash_ctx *ctx, struct hash_pkt *pkt)
 {
 	DEV_HASH_DATA(ctx->device);
 	struct aspeed_hash_ctx *data = &state->data;
-	int len = pkt->in_len;
 	int rc;
 
-	/* Copy input data into buffer */
-	memcpy(data->buffer, pkt->in_buf, len);
-	data->digcnt[0] = len;
-	data->bufcnt = len;
-
-	/* Use Initial Vector */
+	/* Stream via update()/final() so in_len can be arbitrarily large. */
+	data->bufcnt = 0;
+	data->digcnt[0] = 0;
+	data->digcnt[1] = 0;
 	memcpy(data->digest, data->iv, data->iv_size);
 
-	aspeed_ahash_fill_padding(data, 0);
-
-	/* Direct Access Mode / ACC Mode */
-	data->method &= ~(HACE_SG_EN);
-	rc = hash_trigger((struct device *)ctx->device, data, data->bufcnt);
+	rc = aspeed_hash_update(ctx, pkt);
 	if (rc) {
-		LOG_ERR("%s: failed, rc=%d\n", __func__, rc);
+		LOG_ERR("%s: update failed, rc=%d\n", __func__, rc);
 		return rc;
 	}
 
-	memcpy(pkt->out_buf, data->digest, ctx->digest_size);
+	rc = aspeed_hash_final(ctx, pkt);
+	if (rc) {
+		LOG_ERR("%s: final failed, rc=%d\n", __func__, rc);
+		return rc;
+	}
 
 	return 0;
 }
