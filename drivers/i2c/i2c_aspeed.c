@@ -756,21 +756,20 @@ static uint32_t ast2600_i2c_setup_dma_tx(uint32_t cmd, const struct device *dev)
 	uint32_t i2c_base = DEV_BASE(dev);
 	struct i2c_msg *msg = &data->msgs[data->msgs_index];
 	int xfer_len = msg->len - data->master_xfer_cnt;
-	uint64_t DMA_Addr = TO_PHY_ADDR((uintptr_t)msg->buf);
+	uint64_t DMA_Addr = TO_PHY_ADDR((uintptr_t)(msg->buf + data->master_xfer_cnt));
 	uint32_t DMA_Addr_L = (uint32_t)(DMA_Addr & DMA_L_ADDR_MASK);
 	uint32_t DMA_Addr_H = (uint32_t)(((DMA_Addr >> 32) & DMA_H_ADDR_MASK));
 
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*dma mode*/
-	if (msg->len > ASPEED_I2C_DMA_SIZE) {
+	if (xfer_len > ASPEED_I2C_DMA_SIZE) {
 		xfer_len = ASPEED_I2C_DMA_SIZE;
 	} else {
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("with P\n");
 			cmd |= AST_I2CM_STOP_CMD;
 		}
-		xfer_len = msg->len;
 	}
 
 	if (cmd & AST_I2CM_START_CMD)
@@ -796,17 +795,16 @@ static uint32_t ast2600_i2c_setup_dma_rx(uint32_t cmd, const struct device *dev)
 	uint32_t i2c_base = DEV_BASE(dev);
 	struct i2c_msg *msg = &data->msgs[data->msgs_index];
 	int xfer_len = msg->len - data->master_xfer_cnt;
-	uint64_t DMA_Addr = TO_PHY_ADDR((uintptr_t)msg->buf);
+	uint64_t DMA_Addr = TO_PHY_ADDR((uintptr_t)(msg->buf + data->master_xfer_cnt));
 	uint32_t DMA_Addr_L = (uint32_t)(DMA_Addr & DMA_L_ADDR_MASK);
 	uint32_t DMA_Addr_H = (uint32_t)(((DMA_Addr >> 32) & DMA_H_ADDR_MASK));
 
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*dma mode*/
-	if (msg->len > ASPEED_I2C_DMA_SIZE) {
+	if (xfer_len > ASPEED_I2C_DMA_SIZE) {
 		xfer_len = ASPEED_I2C_DMA_SIZE;
 	} else {
-		xfer_len = msg->len;
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("last stop\n");
 			cmd |= AST_I2CM_RX_CMD_LAST | AST_I2CM_STOP_CMD;
@@ -849,14 +847,13 @@ static uint32_t ast2700_i2c_setup_buff_tx(uint32_t cmd, const struct device *dev
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*buff mode*/
-	if (msg->len > config->buf_size) {
+	if (xfer_len > config->buf_size) {
 		xfer_len = config->buf_size;
 	} else {
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("with P\n");
 			cmd |= AST_I2CM_STOP_CMD;
 		}
-		xfer_len = msg->len;
 	}
 
 	if (cmd & AST_I2CM_START_CMD)
@@ -867,12 +864,12 @@ static uint32_t ast2700_i2c_setup_buff_tx(uint32_t cmd, const struct device *dev
 		sys_write32(AST_I2CM_SET_TX_DMA_LEN(xfer_len - 1),
 		i2c_base + AST_I2CM_DMA_LEN);
 		for (i = 0; i < xfer_len; i++) {
-			wbuf[i % 4] = msg->buf[i];
+			wbuf[i % 4] = msg->buf[data->master_xfer_cnt + i];
 			if (i % 4 == 3) {
 				sys_write32(*(uint32_t *)wbuf,
 						config->buf_base + i - 3);
 			}
-			LOG_DBG("[%02x]\n", msg->buf[i]);
+			LOG_DBG("[%02x]\n", msg->buf[data->master_xfer_cnt + i]);
 		}
 		if (--i % 4 != 3) {
 			sys_write32(*(uint32_t *)wbuf,
@@ -897,10 +894,9 @@ static uint32_t ast2700_i2c_setup_buff_rx(uint32_t cmd, const struct device *dev
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*buff mode*/
-	if (msg->len > config->buf_size) {
+	if (xfer_len > config->buf_size) {
 		xfer_len = config->buf_size;
 	} else {
-		xfer_len = msg->len;
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("last stop\n");
 			cmd |= AST_I2CM_RX_CMD_LAST | AST_I2CM_STOP_CMD;
@@ -936,14 +932,13 @@ static uint32_t ast2600_i2c_setup_buff_tx(uint32_t cmd, const struct device *dev
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*buff mode*/
-	if (msg->len > config->buf_size) {
+	if (xfer_len > config->buf_size) {
 		xfer_len = config->buf_size;
 	} else {
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("with stop\n");
 			cmd |= AST_I2CM_STOP_CMD;
 		}
-		xfer_len = msg->len;
 	}
 
 	if (cmd & AST_I2CM_START_CMD)
@@ -954,12 +949,12 @@ static uint32_t ast2600_i2c_setup_buff_tx(uint32_t cmd, const struct device *dev
 		sys_write32(AST_I2CC_SET_TX_BUF_LEN(xfer_len),
 		i2c_base + AST_I2CC_BUFF_CTRL);
 		for (i = 0; i < xfer_len; i++) {
-			wbuf[i % 4] = msg->buf[i];
+			wbuf[i % 4] = msg->buf[data->master_xfer_cnt + i];
 			if (i % 4 == 3) {
 				sys_write32(*(uint32_t *)wbuf,
 						config->buf_base + i - 3);
 			}
-			LOG_DBG("[%02x]\n", msg->buf[i]);
+			LOG_DBG("[%02x]\n", msg->buf[data->master_xfer_cnt + i]);
 		}
 		if (--i % 4 != 3) {
 			sys_write32(*(uint32_t *)wbuf,
@@ -984,10 +979,9 @@ static uint32_t ast2600_i2c_setup_buff_rx(uint32_t cmd, const struct device *dev
 	cmd |= AST_I2CM_PKT_EN;
 
 	/*buff mode*/
-	if (msg->len > config->buf_size) {
+	if (xfer_len > config->buf_size) {
 		xfer_len = config->buf_size;
 	} else {
-		xfer_len = msg->len;
 		if (data->msgs_index + 1 == data->msgs_count) {
 			LOG_DBG("last stop\n");
 			cmd |= AST_I2CM_RX_CMD_LAST | AST_I2CM_STOP_CMD;
@@ -1017,16 +1011,18 @@ static uint32_t ast2600_i2c_setup_byte_tx(uint32_t cmd, const struct device *dev
 	int xfer_len = msg->len - data->master_xfer_cnt;
 
 	/*byte mode*/
-	if ((data->msgs_index + 1 == data->msgs_count) && msg->len <= 1) {
+	if ((data->msgs_index + 1 == data->msgs_count) && xfer_len <= 1) {
 		LOG_DBG("with stop\n");
 		cmd |= AST_I2CM_STOP_CMD;
 	}
 
-	if (msg->len) {
+	if (xfer_len) {
 		cmd |= AST_I2CM_TX_CMD;
 		xfer_len = 1;
-		LOG_DBG("w [0] : %02x\n", msg->buf[0]);
-		sys_write32(msg->buf[0], i2c_base + AST_I2CC_STS_AND_BUFF);
+		LOG_DBG("w [%d] : %02x\n", data->master_xfer_cnt,
+			msg->buf[data->master_xfer_cnt]);
+		sys_write32(msg->buf[data->master_xfer_cnt],
+			    i2c_base + AST_I2CC_STS_AND_BUFF);
 	} else {
 		xfer_len = 0;
 	}
@@ -1045,12 +1041,12 @@ static uint32_t ast2600_i2c_setup_byte_rx(uint32_t cmd, const struct device *dev
 	int xfer_len = msg->len - data->master_xfer_cnt;
 
 	/*byte mode*/
-	if ((data->msgs_index + 1 == data->msgs_count) && msg->len == 1) {
+	if ((data->msgs_index + 1 == data->msgs_count) && xfer_len == 1) {
 		LOG_DBG("last stop\n");
 		cmd |= AST_I2CM_RX_CMD_LAST | AST_I2CM_STOP_CMD;
 	}
 
-	if (msg->len) {
+	if (xfer_len) {
 		cmd |= AST_I2CM_RX_CMD;
 		xfer_len = 1;
 	} else {
