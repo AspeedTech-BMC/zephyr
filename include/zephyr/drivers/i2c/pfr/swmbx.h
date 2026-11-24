@@ -12,7 +12,8 @@
 
 #if defined(CONFIG_SOC_AST1040_CM4) || \
 	defined(CONFIG_SOC_AST1042_CM4) || \
-	defined(CONFIG_SOC_AST1080_CM4)
+	defined(CONFIG_SOC_AST1080_CM4) || \
+	defined(CONFIG_SOC_AST1840_CM4)
 #define SWMBX_BUF_BASE		0x74c19000
 #define SWMBX_INFO_BASE	0x74c19100
 #else

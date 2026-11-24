@@ -1,0 +1,12 @@
+# Copyright (c) 2026 Aspeed Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+identifier: ast1840_evb/ast1840/bootmcu
+name: Aspeed AST1840 BootMCU on Evaluation Board
+type: mcu
+arch: riscv32
+toolchain:
+  - zephyr
+ram: 2048
+supported:
+  - serial

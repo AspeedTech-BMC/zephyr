@@ -6,7 +6,7 @@ config SOC_SERIES_AST10x0_G2
 	bool
 	select SOC_FAMILY_ASPEED
 	help
-	  Enable support for ASPEED AST10x0 G2 series (AST1040, AST1042, AST1080)
+	  Enable support for ASPEED AST10x0 G2 series (AST1040, AST1042, AST1080, AST1840)
 
 config SOC_SERIES_AST10x0_G2_CM4
 	bool
@@ -52,6 +52,18 @@ config SOC_AST1080_BOOTMCU
 	help
 	  AST1080 BOOTMCU SOC
 
+config SOC_AST1840_CM4
+	bool
+	select SOC_SERIES_AST10x0_G2_CM4
+	help
+	  AST1840 CM4 SOC
+
+config SOC_AST1840_BOOTMCU
+	bool
+	select SOC_SERIES_AST10x0_G2_BOOTMCU
+	help
+	  AST1840 BOOTMCU SOC
+
 config SOC_SERIES
 	default "ast10x0_g2" if SOC_SERIES_AST10x0_G2
 
@@ -59,3 +71,4 @@ config SOC
 	default "ast1040" if SOC_AST1040_CM4 || SOC_AST1040_BOOTMCU
 	default "ast1042" if SOC_AST1042_CM4 || SOC_AST1042_BOOTMCU
 	default "ast1080" if SOC_AST1080_CM4 || SOC_AST1080_BOOTMCU
+	default "ast1840" if SOC_AST1840_CM4 || SOC_AST1840_BOOTMCU

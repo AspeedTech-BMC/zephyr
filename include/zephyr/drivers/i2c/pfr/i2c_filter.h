@@ -23,7 +23,8 @@
 
 #if defined(CONFIG_SOC_AST1040_CM4) || \
 	defined(CONFIG_SOC_AST1042_CM4) || \
-	defined(CONFIG_SOC_AST1080_CM4)
+	defined(CONFIG_SOC_AST1080_CM4) || \
+	defined(CONFIG_SOC_AST1840_CM4)
 #define AST_I2C_F_D_OFFSET	0x200
 #define FILTER_DMA_ADDR_MASK 0x0FFFFFFF
 #else
