@@ -501,7 +501,7 @@ static int cmd_i2c_sw_mbx(const struct shell *shell,
 	0x0, 0x0, 0x0, 0x0};
 
 	/* swmbx ctrl for 0 /1 devices with write protect */
-	swmbx_ctrl = device_get_binding("SWMBX");
+	swmbx_ctrl = device_get_binding("swmbx-ctrl");
 	if (!swmbx_ctrl) {
 		shell_error(shell, "xx I2C: SWMBX Controller not be found.");
 		return -ENODEV;
@@ -608,7 +608,7 @@ static int cmd_i2c_sw_mbx_r(const struct shell *shell,
 	uint8_t val;
 
 	/* swmbx ctrl for 0 /1 devices with write protect */
-	swmbx_ctrl = device_get_binding("SWMBX");
+	swmbx_ctrl = device_get_binding("swmbx-ctrl");
 	if (!swmbx_ctrl) {
 		shell_error(shell, "xx I2C: SWMBX Controller not be found.");
 		return -ENODEV;
@@ -638,7 +638,7 @@ static int cmd_i2c_sw_mbx_w(const struct shell *shell,
 	uint8_t val;
 
 	/* swmbx ctrl for 0 /1 devices with write protect */
-	swmbx_ctrl = device_get_binding("SWMBX");
+	swmbx_ctrl = device_get_binding("swmbx-ctrl");
 	if (!swmbx_ctrl) {
 		shell_error(shell, "xx I2C: SWMBX Controller not be found.");
 		return -ENODEV;
@@ -664,7 +664,7 @@ static int cmd_i2c_sw_mbx_flush(const struct shell *shell,
 	int ret = 0;
 	uint8_t index;
 
-	swmbx_ctrl = device_get_binding("SWMBX");
+	swmbx_ctrl = device_get_binding("swmbx-ctrl");
 	if (!swmbx_ctrl) {
 		shell_error(shell, "xx I2C: SWMBX Controller not be found.");
 		return -ENODEV;
