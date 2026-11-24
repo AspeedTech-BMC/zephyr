@@ -614,6 +614,11 @@ static int aspeed_hash_digest_hmac(struct hash_ctx *ctx, struct hash_pkt *pkt)
 	}
 
 end:
+	/* Wipe key material even if free_session is never called. */
+	memset(hash1, 0, sizeof(hash1));
+	memset(&data->hmac_data, 0, sizeof(data->hmac_data));
+	LOG_INF("data hmac_data size: %d\n", sizeof(data->hmac_data));
+
 	return rc;
 }
 
@@ -785,6 +790,7 @@ static int aspeed_hash_session_free(const struct device *dev,
 	hace_register->hash_cmd_reg.value = 0x0;
 	state->in_use = false;
 	memset(data->buffer, 0, HASH_TMP_BUFF_SIZE);
+	memset(&data->hmac_data, 0, sizeof(data->hmac_data));
 	data->bufcnt = 0;
 	data->digcnt[0] = 0;
 	data->digcnt[1] = 0;
