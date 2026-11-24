@@ -1497,7 +1497,8 @@ int usb_dc_ep_read_wait(uint8_t ep, uint8_t *data, uint32_t max_data_len,
 			"wLength", setup->wLength);
 
 		LOG_DBG("copy setup data");
-		memcpy(data, setup, max_data_len);
+		memcpy(data, setup,
+		       MIN(max_data_len, sizeof(struct usb_setup_packet)));
 
 		if (dev_data.ep_data[0].is_out && setup->wLength) {
 			LOG_DBG("ep0 setup rx buffer PA");
@@ -1519,12 +1520,27 @@ int usb_dc_ep_read_wait(uint8_t ep, uint8_t *data, uint32_t max_data_len,
 				data_len = dev_data.ep_data[0].rx_last %
 						RX_DMA_BUFF_SIZE;
 
-			LOG_DBG("Copy data from rx_dma, %s:0x%x",
-				"data_len", data_len);
+			/* data == NULL && max_data_len == 0: query length only */
+			if (!data) {
+				if (read_bytes)
+					*read_bytes = data_len;
+				return 0;
+			}
 
-			sys_cache_data_invd_range(dev_data.ep_data[0].rx_dma, data_len);
-			memcpy(data, dev_data.ep_data[0].rx_dma, data_len);
-			*read_bytes = data_len;
+			byte_to_copy = MIN((uint32_t)data_len, max_data_len);
+			if (byte_to_copy < data_len)
+				LOG_WRN("ep0 rx truncated %d -> %d",
+					data_len, byte_to_copy);
+
+			LOG_DBG("Copy data from rx_dma, %s:0x%x",
+				"byte_to_copy", byte_to_copy);
+
+			sys_cache_data_invd_range(dev_data.ep_data[0].rx_dma,
+						  byte_to_copy);
+			memcpy(data, dev_data.ep_data[0].rx_dma, byte_to_copy);
+
+			if (read_bytes)
+				*read_bytes = byte_to_copy;
 
 		} else {
 			LOG_DBG("ep0 send IN status with no data");
