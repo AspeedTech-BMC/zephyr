@@ -215,7 +215,7 @@ struct aspeed_hace_engine {
 } while (false)
 
 #define SELECT_VAL_KEY_2(sbase) do { \
-	sys_write32(sys_read32((sbase) + 0xc) & BIT(0), (sbase) + 0xc); \
+	sys_write32(sys_read32((sbase) + 0xc) | BIT(0), (sbase) + 0xc); \
 } while (false)
 
 struct aspeed_sg {
