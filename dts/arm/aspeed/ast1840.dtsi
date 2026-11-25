@@ -7,3 +7,14 @@
 #include <arm/aspeed/ast10x0-g2.dtsi>
 
 /* AST1840-specific nodes (FPGA module) go here. */
+
+/* The in-package FPGA module takes SPI0 CS0 instead of a SPI NOR flash. */
+/delete-node/ &spi0_cs0;
+
+&spi0 {
+	fpga0: fpga@0 {
+		compatible = "lattice,sspi-fpga";
+		reg = <0>;
+		status = "disabled";
+	};
+};

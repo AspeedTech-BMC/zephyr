@@ -490,10 +490,6 @@
 	status = "okay";
 };
 
-&spi0_cs0 {
-	status = "okay";
-};
-
 &spi0_cs1 {
 	status = "okay";
 };
