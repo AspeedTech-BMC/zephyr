@@ -30,9 +30,13 @@ LOG_MODULE_REGISTER(mdio_aspeed, CONFIG_MDIO_LOG_LEVEL);
 #define   ASPEED_MDIO_DATA_IDLE		BIT(16)
 #define   ASPEED_MDIO_DATA_MIIRDATA	GENMASK(15, 0)
 
+#define ASPEED_MDIO_ST_C45		0
 #define ASPEED_MDIO_ST_C22		1
 #define ASPEED_MDIO_OP_C22_WRITE	1
 #define ASPEED_MDIO_OP_C22_READ		2
+#define ASPEED_MDIO_OP_C45_ADDR		0
+#define ASPEED_MDIO_OP_C45_WRITE	1
+#define ASPEED_MDIO_OP_C45_READ		3
 
 #define ASPEED_MDIO_POLL_US		10
 #define ASPEED_MDIO_TIMEOUT_US		1000
@@ -138,6 +142,58 @@ static int mdio_aspeed_write(const struct device *dev, uint8_t prtad,
 	return ret;
 }
 
+/*
+ * Clause 45 uses two frames: an address frame, then a read / write frame.
+ * The lock is held across both so no other access can change the MMD
+ * address in between.
+ */
+static int mdio_aspeed_read_c45(const struct device *dev, uint8_t prtad,
+				uint8_t devad, uint16_t regad, uint16_t *data)
+{
+	struct mdio_aspeed_data *priv = dev->data;
+	int ret;
+
+	if (prtad > 31 || devad > 31) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&priv->lock, K_FOREVER);
+	ret = mdio_aspeed_op(dev, ASPEED_MDIO_ST_C45, ASPEED_MDIO_OP_C45_ADDR,
+			     prtad, devad, regad);
+	if (ret == 0) {
+		ret = mdio_aspeed_op(dev, ASPEED_MDIO_ST_C45, ASPEED_MDIO_OP_C45_READ,
+				     prtad, devad, 0);
+	}
+	if (ret == 0) {
+		ret = mdio_aspeed_get_data(dev, data);
+	}
+	k_mutex_unlock(&priv->lock);
+
+	return ret;
+}
+
+static int mdio_aspeed_write_c45(const struct device *dev, uint8_t prtad,
+				 uint8_t devad, uint16_t regad, uint16_t data)
+{
+	struct mdio_aspeed_data *priv = dev->data;
+	int ret;
+
+	if (prtad > 31 || devad > 31) {
+		return -EINVAL;
+	}
+
+	k_mutex_lock(&priv->lock, K_FOREVER);
+	ret = mdio_aspeed_op(dev, ASPEED_MDIO_ST_C45, ASPEED_MDIO_OP_C45_ADDR,
+			     prtad, devad, regad);
+	if (ret == 0) {
+		ret = mdio_aspeed_op(dev, ASPEED_MDIO_ST_C45, ASPEED_MDIO_OP_C45_WRITE,
+				     prtad, devad, data);
+	}
+	k_mutex_unlock(&priv->lock);
+
+	return ret;
+}
+
 static int mdio_aspeed_init(const struct device *dev)
 {
 	const struct mdio_aspeed_config *cfg = dev->config;
@@ -164,6 +220,8 @@ static int mdio_aspeed_init(const struct device *dev)
 static const struct mdio_driver_api mdio_aspeed_api = {
 	.read = mdio_aspeed_read,
 	.write = mdio_aspeed_write,
+	.read_c45 = mdio_aspeed_read_c45,
+	.write_c45 = mdio_aspeed_write_c45,
 };
 
 #define MDIO_ASPEED_INIT(n)							\
