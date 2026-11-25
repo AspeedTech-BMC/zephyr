@@ -69,7 +69,7 @@ static int aspeed_crypto_wait_completion(struct device *dev, int timeout_ms)
 
 	ret = reg_read_poll_timeout(hace_register, hace_sts, hace_sts,
 				    hace_sts.fields.crypto_int, 1, timeout_ms);
-	LOG_INF("HACE_STS: %x", hace_register->hace_sts.value);
+	LOG_DBG("HACE_STS: %x", hace_register->hace_sts.value);
 	if (ret)
 		LOG_ERR("HACE poll timeout");
 	return ret;
@@ -77,6 +77,7 @@ static int aspeed_crypto_wait_completion(struct device *dev, int timeout_ms)
 
 static int crypto_trigger(struct device *dev, struct aspeed_crypto_ctx *data)
 {
+	uint64_t phy_src, phy_dst, phy_ctx;
 	struct aspeed_hace_config *config = DEV_CFG(dev);
 	struct hace_register_s *hace_register = (struct hace_register_s *)config->base;
 
@@ -87,17 +88,28 @@ static int crypto_trigger(struct device *dev, struct aspeed_crypto_ctx *data)
 
 	hace_register->hace_sts.value = HACE_CRYPTO_ISR;
 
-	hace_register->crypto_data_src.value = (uint32_t)&data->src_sg;
-	hace_register->crypto_data_dst.value = (uint32_t)&data->dst_sg;
-	hace_register->crypto_ctx_base.value = (uint32_t)data->ctx;
+	phy_src = TO_PHY_ADDR((uintptr_t)&data->src_sg);
+	phy_dst = TO_PHY_ADDR((uintptr_t)&data->dst_sg);
+	phy_ctx = TO_PHY_ADDR((uintptr_t)data->ctx);
+
+	/* Configure buffer address */
+	hace_register->crypto_data_src.value = (uint32_t)phy_src;
+	hace_register->crypto_data_dst.value = (uint32_t)phy_dst;
+	hace_register->crypto_ctx_base.value = (uint32_t)phy_ctx;
+
+	/* Configure buffer high address */
+	hace_register->crypto_data_src_high.value = (uint32_t)(phy_src >> 32);
+	hace_register->crypto_data_dst_high.value = (uint32_t)(phy_dst >> 32);
+	hace_register->crypto_ctx_high.value = (uint32_t)(phy_ctx >> 32);
+
 	hace_register->crypto_data_len.value = data->src_sg.len;
 	hace_register->crypto_cmd_reg.value = data->cmd;
 
-	LOG_INF("crypto_data_src: %x", (uint32_t)&data->src_sg);
-	LOG_INF("crypto_data_dst: %x", (uint32_t)&data->dst_sg);
-	LOG_INF("crypto_ctx_base: %x", (uint32_t)data->ctx);
-	LOG_INF("crypto_data_len: %x", data->src_sg.len);
-	LOG_INF("crypto_cmd_reg:  %x", data->cmd);
+	LOG_DBG("crypto_data_src: %llx", phy_src);
+	LOG_DBG("crypto_data_dst: %llx", phy_dst);
+	LOG_DBG("crypto_ctx_base: %llx", phy_ctx);
+	LOG_DBG("crypto_data_len: %x", data->src_sg.len);
+	LOG_DBG("crypto_cmd_reg:  %x", data->cmd);
 
 	return aspeed_crypto_wait_completion(dev, 3000);
 }
@@ -127,8 +139,8 @@ static int aspeed_aes_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 		data->cmd |= HACE_CMD_AES_KEY_FROM_OTP;
 	}
 
-	data->src_sg.addr = (uint32_t)in_buf;
-	data->dst_sg.addr = (uint32_t)out_buf;
+	data->src_sg.addr = (uint32_t)TO_PHY_ADDR((uintptr_t)in_buf);
+	data->dst_sg.addr = (uint32_t)TO_PHY_ADDR((uintptr_t)out_buf);
 	data->src_sg.len = in_len | BIT(31);
 	data->dst_sg.len = in_len | BIT(31);
 
@@ -152,8 +164,8 @@ static int aspeed_des_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 	/* Copy DES key to 0x10 offset */
 	memcpy(data->ctx + 16, ctx->key.bit_stream, ctx->keylen);
 
-	data->src_sg.addr = (uint32_t)in_buf;
-	data->dst_sg.addr = (uint32_t)out_buf;
+	data->src_sg.addr = (uint32_t)TO_PHY_ADDR((uintptr_t)in_buf);
+	data->dst_sg.addr = (uint32_t)TO_PHY_ADDR((uintptr_t)out_buf);
 	data->src_sg.len = in_len | BIT(31);
 	data->dst_sg.len = in_len | BIT(31);
 
@@ -250,7 +262,7 @@ static int aspeed_crypto_session_setup(const struct device *dev,
 	cbc_op_t cbc_encrypt_handler = NULL;
 	cbc_op_t cbc_decrypt_handler = NULL;
 
-	LOG_INF("aspeed_crypto_session_setup");
+	LOG_DBG("aspeed_crypto_session_setup");
 	if (state->in_use) {
 		LOG_ERR("Peripheral in use");
 		return -EBUSY;
