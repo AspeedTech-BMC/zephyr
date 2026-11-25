@@ -733,6 +733,8 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 
 		if (size == 1)
 			ret = otp_prog_data(dev, offset, data[0]);
+		else if (size % 2 != 0)
+			ret = -EINVAL;
 		else
 			ret = otp_prog_multi_data(dev, offset, data32, size / 2);
 	}
