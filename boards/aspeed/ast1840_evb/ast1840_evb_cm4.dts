@@ -486,11 +486,33 @@
 	status = "okay";
 };
 
+/* SSPI Embedded algo (.sea) and data (.sed) files, written by a programmer */
+&fmc_cs0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		fpga_data_partition: partition@200000 {
+			label = "fpga-sed";
+			reg = <0x200000 0x100000>;
+		};
+
+		fpga_algo_partition: partition@300000 {
+			label = "fpga-sea";
+			reg = <0x300000 0x10000>;
+		};
+	};
+};
+
 &spi0 {
 	status = "okay";
 };
 
-&spi0_cs1 {
+/* spi0_cs1 is left disabled: spi0 only drives the FPGA on CS0 for now. */
+&fpga0 {
+	algo-partition = <&fpga_algo_partition>;
+	data-partition = <&fpga_data_partition>;
 	status = "okay";
 };
 
@@ -499,16 +521,6 @@
 };
 
 &fmc_spif {
-	status = "okay";
-	allow-cmds = [03 13 0b 0c 6b 6c 01 05 35 06 04 20 21 9f 5a b7 e9 32 34 d8 dc 02 12 3b 3c
-				  70 50 eb ec c2];
-};
-
-&spi0_filter {
-	status = "okay";
-};
-
-&spi0_spif {
 	status = "okay";
 	allow-cmds = [03 13 0b 0c 6b 6c 01 05 35 06 04 20 21 9f 5a b7 e9 32 34 d8 dc 02 12 3b 3c
 				  70 50 eb ec c2];
