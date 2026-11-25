@@ -146,6 +146,9 @@ static int aspeed_aes_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 
 	ret = crypto_trigger((struct device *)ctx->device, data);
 
+	/* Wipe key/IV material; every call re-copies what it needs. */
+	memset(data->ctx, 0, sizeof(data->ctx));
+
 	if (ret)
 		return ret;
 
@@ -171,6 +174,9 @@ static int aspeed_des_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 
 	ret = crypto_trigger((struct device *)ctx->device, data);
 
+	/* Wipe key/IV material; every call re-copies what it needs. */
+	memset(data->ctx, 0, sizeof(data->ctx));
+
 	if (ret)
 		return ret;
 
@@ -183,6 +189,29 @@ static int aspeed_aes_crypt_ecb(struct cipher_ctx *ctx, struct cipher_pkt *pkt)
 {
 	DEV_CRYPTO_DATA(ctx->device);
 
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!(ctx->flags & CAP_RAW_KEY) && !ctx->key.handle)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 16 || ctx->keylen == 24 || ctx->keylen == 32))
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (pkt->in_len < 0) {
+		LOG_ERR("in_len %d is negative", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len) {
+		LOG_ERR("out_buf_max %d too small for %d byte ECB output",
+			pkt->out_buf_max, pkt->in_len);
+		return -EINVAL;
+	}
+
 	pkt->out_len = pkt->in_len;
 
 	return aspeed_aes_crypt(ctx, pkt->in_buf, pkt->in_len,
@@ -194,6 +223,29 @@ static int aspeed_aes_encrypt_cbc(struct cipher_ctx *ctx, struct cipher_pkt *pkt
 {
 	DEV_CRYPTO_DATA(ctx->device);
 	struct aspeed_crypto_ctx *data = &state->data;
+
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!(ctx->flags & CAP_RAW_KEY) && !ctx->key.handle)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 16 || ctx->keylen == 24 || ctx->keylen == 32))
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (pkt->in_len < 0) {
+		LOG_ERR("in_len %d is negative", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len + 16) {
+		LOG_ERR("out_buf_max %d too small for %d byte IV + ciphertext",
+			pkt->out_buf_max, pkt->in_len + 16);
+		return -EINVAL;
+	}
 
 	memcpy(data->ctx, iv, 16);
 	memcpy(pkt->out_buf, iv, 16);
@@ -209,6 +261,29 @@ static int aspeed_aes_decrypt_cbc(struct cipher_ctx *ctx, struct cipher_pkt *pkt
 	DEV_CRYPTO_DATA(ctx->device);
 	struct aspeed_crypto_ctx *data = &state->data;
 
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!(ctx->flags & CAP_RAW_KEY) && !ctx->key.handle)
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 16 || ctx->keylen == 24 || ctx->keylen == 32))
+		return -EINVAL;
+
+	if (pkt->in_len < 16) {
+		LOG_ERR("in_len %d too short for a 16 byte IV prefix", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len - 16) {
+		LOG_ERR("out_buf_max %d too small for %d byte plaintext",
+			pkt->out_buf_max, pkt->in_len - 16);
+		return -EINVAL;
+	}
+
 	memcpy(data->ctx, iv, 16);
 	pkt->out_len = pkt->in_len - 16;
 
@@ -218,6 +293,26 @@ static int aspeed_aes_decrypt_cbc(struct cipher_ctx *ctx, struct cipher_pkt *pkt
 
 static int aspeed_des_crypt_ecb(struct cipher_ctx *ctx, struct cipher_pkt *pkt)
 {
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 8 || ctx->keylen == 24))
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (pkt->in_len < 0) {
+		LOG_ERR("in_len %d is negative", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len) {
+		LOG_ERR("out_buf_max %d too small for %d byte ECB output",
+			pkt->out_buf_max, pkt->in_len);
+		return -EINVAL;
+	}
+
 	pkt->out_len = pkt->in_len;
 
 	return aspeed_des_crypt(ctx, pkt->in_buf, pkt->in_len,
@@ -229,6 +324,26 @@ static int aspeed_des_encrypt_cbc(struct cipher_ctx *ctx, struct cipher_pkt *pkt
 {
 	DEV_CRYPTO_DATA(ctx->device);
 	struct aspeed_crypto_ctx *data = &state->data;
+
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 8 || ctx->keylen == 24))
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (pkt->in_len < 0) {
+		LOG_ERR("in_len %d is negative", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len + 16) {
+		LOG_ERR("out_buf_max %d too small for %d byte IV + ciphertext",
+			pkt->out_buf_max, pkt->in_len + 16);
+		return -EINVAL;
+	}
 
 	memcpy(data->ctx + 8, iv, 8);
 	memcpy(pkt->out_buf + 8, iv, 8);
@@ -243,6 +358,26 @@ static int aspeed_des_decrypt_cbc(struct cipher_ctx *ctx, struct cipher_pkt *pkt
 {
 	DEV_CRYPTO_DATA(ctx->device);
 	struct aspeed_crypto_ctx *data = &state->data;
+
+	if (!ctx || !pkt)
+		return -EINVAL;
+
+	if (!pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
+	if (!(ctx->keylen == 8 || ctx->keylen == 24))
+		return -EINVAL;
+
+	if (pkt->in_len < 16) {
+		LOG_ERR("in_len %d too short for a 16 byte IV prefix", pkt->in_len);
+		return -EINVAL;
+	}
+
+	if (pkt->out_buf_max < pkt->in_len - 16) {
+		LOG_ERR("out_buf_max %d too small for %d byte plaintext",
+			pkt->out_buf_max, pkt->in_len - 16);
+		return -EINVAL;
+	}
 
 	memcpy(data->ctx + 8, iv, 8);
 	pkt->out_len = pkt->in_len - 16;
@@ -371,7 +506,7 @@ static int aspeed_crypto_session_setup(const struct device *dev,
 		return -EINVAL;
 
 	}
-	LOG_INF("data->cmd: %x", data->cmd);
+	LOG_DBG("data->cmd: %x", data->cmd);
 	state->in_use = true;
 	ctx->ops.cipher_mode = mode;
 	ctx->device = dev;
@@ -383,8 +518,13 @@ static int aspeed_crypto_session_free(const struct device *dev, struct cipher_ct
 {
 	DEV_CRYPTO_DATA(dev);
 	ARG_UNUSED(ctx);
-	LOG_INF("aspeed_crypto_session_free");
+	LOG_DBG("aspeed_crypto_session_free");
 	state->in_use = false;
+
+	/* Backstop in case a crypt call exited early (e.g. the vault key_id
+	 * error path) without reaching its own wipe.
+	 */
+	memset(state->data.ctx, 0, sizeof(state->data.ctx));
 
 	return 0;
 }
