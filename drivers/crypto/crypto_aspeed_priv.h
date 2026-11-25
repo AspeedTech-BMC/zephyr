@@ -22,7 +22,11 @@ struct aspeed_crypto_ctx {
 	struct aspeed_sg src_sg;
 	struct aspeed_sg dst_sg;
 	uint32_t cmd;
-};
+} __aligned(8);
+
+BUILD_ASSERT(offsetof(struct aspeed_crypto_ctx, ctx) % 8 == 0);
+BUILD_ASSERT(offsetof(struct aspeed_crypto_ctx, src_sg) % 8 == 0);
+BUILD_ASSERT(offsetof(struct aspeed_crypto_ctx, dst_sg) % 8 == 0);
 
 struct aspeed_crypto_drv_state {
 	struct aspeed_crypto_ctx data;

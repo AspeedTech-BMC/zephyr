@@ -72,8 +72,8 @@ struct aspeed_hmac_ctx {
 
 struct aspeed_hash_ctx {
 	/* source base address: Scatter-Gather or Direct Access Mode */
-	struct		aspeed_sg sg[2]; /* Must be 8 byte aligned */
-	uint8_t		digest[64];	/* Must be 8 byte aligned */
+	struct		aspeed_sg sg[2]; /* HACE DMA requires 8 byte alignment */
+	uint8_t		digest[64];	/* HACE DMA requires 8 byte alignment */
 	uint32_t	method;
 	uint32_t	block_size;
 	uint64_t	digcnt[2];	/* total length */
@@ -84,7 +84,14 @@ struct aspeed_hash_ctx {
 	uint8_t		iv_size;
 
 	struct aspeed_hmac_ctx	hmac_data;
-};
+} __aligned(8);
+
+/* sg is the first member and digest follows a 16-byte sg[2]: both land on an
+ * 8 byte boundary as long as the struct itself stays 8 byte aligned, which
+ * __aligned(8) above guarantees regardless of how the struct is embedded.
+ */
+BUILD_ASSERT(offsetof(struct aspeed_hash_ctx, sg) % 8 == 0);
+BUILD_ASSERT(offsetof(struct aspeed_hash_ctx, digest) % 8 == 0);
 
 struct aspeed_hash_drv_state {
 	struct aspeed_hash_ctx data;
