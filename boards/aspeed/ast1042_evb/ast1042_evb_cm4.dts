@@ -585,3 +585,13 @@ zephyr_udc0: &udc1 {
 &peci {
 	status = "okay";
 };
+
+&mdio {
+	status = "okay";
+
+	phy0: ethernet-phy@1 {
+		compatible = "realtek,rtl8211f";
+		reg = <1>;
+		status = "okay";
+	};
+};
