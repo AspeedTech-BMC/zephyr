@@ -1127,6 +1127,7 @@ int aspeed_otp_prog_data(uint32_t offset, uint32_t *buf, uint32_t len)
 	uint32_t prog_address;
 	uint32_t compare[1];
 	int pass;
+	int ret = OTP_SUCCESS;
 
 	if (offset + len > 2048 || offset % 4 != 0)
 		return OTP_USAGE;
@@ -1158,15 +1159,17 @@ int aspeed_otp_prog_data(uint32_t offset, uint32_t *buf, uint32_t len)
 
 		if (!pass) {
 			otp_soak(0);
-			return OTP_FAILURE;
+			ret = OTP_FAILURE;
+			goto end;
 		}
 
 		input_buf++;
 	}
 
+end:
 	ast_otp_lock();
 
-	return OTP_SUCCESS;
+	return ret;
 }
 
 /*
@@ -1183,6 +1186,7 @@ int aspeed_otp_prog_conf(uint32_t offset, uint32_t *buf, uint32_t len)
 	uint32_t prog_address;
 	uint32_t compare[1];
 	int pass;
+	int ret = OTP_SUCCESS;
 
 	if (offset + len > 32)
 		return OTP_USAGE;
@@ -1217,15 +1221,17 @@ int aspeed_otp_prog_conf(uint32_t offset, uint32_t *buf, uint32_t len)
 
 		if (!pass) {
 			otp_soak(0);
-			return OTP_FAILURE;
+			ret = OTP_FAILURE;
+			goto end;
 		}
 
 		input_buf++;
 	}
 
+end:
 	ast_otp_lock();
 
-	return OTP_SUCCESS;
+	return ret;
 }
 
 /*
