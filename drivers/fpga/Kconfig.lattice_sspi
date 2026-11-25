@@ -1,0 +1,34 @@
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config FPGA_LATTICE_SSPI
+	bool "Lattice FPGA slave SPI (SSPI Embedded) programming"
+	default y
+	depends on DT_HAS_LATTICE_SSPI_FPGA_ENABLED
+	depends on SPI_ASPEED
+	help
+	  Program a Lattice FPGA over slave SPI with the Lattice SSPI Embedded
+	  algorithm (.sea) and data (.sed) files stored in flash partitions.
+	  The chip select is driven directly through the ASPEED SPI controller
+	  registers in user mode, so only ASPEED SPI controllers are supported.
+
+if FPGA_LATTICE_SSPI
+
+config FPGA_LATTICE_SSPI_INIT_PRIORITY
+	int "Init priority"
+	default 81
+	help
+	  Must be larger than the priorities of the ASPEED SPI controller
+	  driver (POST_KERNEL 75) and of the flash holding the partitions
+	  (SPI_NOR_INIT_PRIORITY, 80), so that both are ready first.
+
+config FPGA_LATTICE_SSPI_PROGRAM_ON_BOOT
+	bool "Program the FPGA during driver init"
+	default y
+	help
+	  Run the SSPI Embedded flow from the driver init function. A failed
+	  run is logged and the device stays ready, so the flow can be run
+	  again with lattice_sspi_program(). Disable to program the FPGA only
+	  on demand.
+
+endif # FPGA_LATTICE_SSPI
