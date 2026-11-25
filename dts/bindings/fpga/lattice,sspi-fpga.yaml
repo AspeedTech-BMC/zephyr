@@ -1,0 +1,45 @@
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  Lattice FPGA configured over slave SPI (SSPI) with the Lattice SSPI
+  Embedded flow. The algorithm (.sea) and data (.sed) files are read
+  from fixed partitions through the flash controller's memory-mapped
+  window.
+
+  Both partitions must be on the chip select 0 flash of a controller
+  that has a memory-mapped window ("spi_mmap" in reg-names). Other chip
+  selects and flashes without such a window are not supported.
+
+  Example:
+
+    &spi0 {
+            fpga0: fpga@0 {
+                    compatible = "lattice,sspi-fpga";
+                    reg = <0>;
+                    algo-partition = <&fpga_algo_partition>;
+                    data-partition = <&fpga_data_partition>;
+            };
+    };
+
+compatible: "lattice,sspi-fpga"
+
+include: base.yaml
+
+on-bus: spi
+
+properties:
+  reg:
+    required: true
+    description: |
+      Chip select of the FPGA on the parent SPI controller. Must be 0.
+
+  algo-partition:
+    type: phandle
+    required: true
+    description: Fixed partition holding the SSPI Embedded algorithm (.sea) file.
+
+  data-partition:
+    type: phandle
+    required: true
+    description: Fixed partition holding the SSPI Embedded data (.sed) file.
