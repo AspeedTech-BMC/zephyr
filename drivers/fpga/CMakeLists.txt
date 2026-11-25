@@ -19,4 +19,5 @@ if(CONFIG_FPGA_LATTICE_SSPI)
     lattice_sspiem/intrface.c
     lattice_sspiem/util.c
   )
+  zephyr_library_sources_ifdef(CONFIG_FPGA_LATTICE_SSPI_SHELL fpga_lattice_sspi_shell.c)
 endif()

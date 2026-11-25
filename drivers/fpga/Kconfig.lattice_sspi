@@ -31,4 +31,12 @@ config FPGA_LATTICE_SSPI_PROGRAM_ON_BOOT
 	  again with lattice_sspi_program(). Disable to program the FPGA only
 	  on demand.
 
+config FPGA_LATTICE_SSPI_SHELL
+	bool "Lattice SSPI shell commands"
+	default y
+	depends on SHELL
+	help
+	  Enable the "sspi" shell command. "sspi run" runs the SSPI Embedded
+	  flow again, for example after a failed run at boot.
+
 endif # FPGA_LATTICE_SSPI
