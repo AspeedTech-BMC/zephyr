@@ -1,0 +1,11 @@
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config MDIO_ASPEED
+	bool "ASPEED AST1040 MDIO driver"
+	default y
+	depends on DT_HAS_ASPEED_AST1040_MDIO_ENABLED
+	select RESET
+	select PINCTRL
+	help
+	  Enable the ASPEED AST1040 MDIO (PMI) controller driver.
