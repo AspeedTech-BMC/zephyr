@@ -623,6 +623,9 @@ static int aspeed_hash_update(struct hash_ctx *ctx, struct hash_pkt *pkt)
 	int total_len;
 	int i;
 
+	if (!ctx || !pkt || !pkt->in_buf)
+		return -EINVAL;
+
 	data->digcnt[0] += pkt->in_len;
 	if (data->digcnt[0] < pkt->in_len)
 		data->digcnt[1]++;
@@ -666,6 +669,9 @@ static int aspeed_hash_final(struct hash_ctx *ctx, struct hash_pkt *pkt)
 	struct aspeed_sg *sg = data->sg;
 	int rc;
 
+	if (!ctx || !pkt || !pkt->out_buf)
+		return -EINVAL;
+
 	aspeed_ahash_fill_padding(data, 0);
 
 	sg[0].addr = (uint32_t)TO_PHY_ADDR((uintptr_t)data->buffer);
@@ -694,6 +700,10 @@ static int aspeed_hash_digest_hmac(struct hash_ctx *ctx, struct hash_pkt *pkt)
 	uint8_t hash1[SHA512_DIGEST_SIZE];
 	int rc;
 	struct aspeed_hash_ctx *data = &state->data;
+
+	if (!ctx || !pkt || !pkt->in_buf || !pkt->out_buf)
+		return -EINVAL;
+
 	struct hash_pkt ipad_pkt = {
 		.in_buf = data->hmac_data.ipad,
 		.in_len = data->block_size,
@@ -809,6 +819,14 @@ static int aspeed_hash_setkey(struct hash_ctx *ctx, struct hash_pkt *pkt)
 	int bs = data->block_size;
 	int ds = ctx->digest_size;
 	int rc;
+
+	if (!ctx || !pkt || !pkt->key_buf)
+		return -EINVAL;
+
+	if (pkt->key_len < 0) {
+		LOG_ERR("key_len %d is negative", pkt->key_len);
+		return -EINVAL;
+	}
 
 	if (pkt->key_len > bs) {
 		/* Do H(K) first */
