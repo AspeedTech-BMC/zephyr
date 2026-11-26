@@ -9,6 +9,16 @@ config CRYPTO_ASPEED
 	help
 	  This option enables the HACE driver for ASPEED SoCs.
 
+config CRYPTO_ASPEED_G7
+	bool "ASPEED G7 Hash and Crypto engine driver"
+	default y
+	depends on DT_HAS_ASPEED_G7_HACE_ENABLED
+	depends on CRYPTO_ASPEED
+	help
+	  This option selects the widened G7 HACE vault-key register
+	  layout (2-bit vaultkey_sel field, 4 OTP vault keys) instead of
+	  the legacy 1-bit/2-key layout.
+
 config RSA_ASPEED
 	bool "ASPEED RSA engine driver"
 	depends on SOC_FAMILY_ASPEED

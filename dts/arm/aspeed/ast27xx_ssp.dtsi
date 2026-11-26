@@ -10,7 +10,7 @@
 
 	soc {
 		hace: hace@72070000 {
-			compatible = "aspeed,hace";
+			compatible = "aspeed,g7-hace", "aspeed,hace";
 			reg = <0x72070000 0x200 0x72c1F000 0x10>;
 			clocks = <&sysclk0 SCU0_CLK_GATE_HACCLK>;
 			resets = <&sysrst0 SCU0_RESET_HACE>;
