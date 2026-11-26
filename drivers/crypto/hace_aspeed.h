@@ -224,19 +224,36 @@ struct hace_register_s {
 	union hash_key_high_s hash_key_high;				/* 00000098 */
 };
 
-struct aspeed_hace_engine {
-	struct hace_register_s *base; /* Hash and crypto engine base address */
-	uintptr_t sbase; /* Hash and crypto engine base address */
-	int busy_flag;
+#ifdef CONFIG_CRYPTO_ASPEED_G7
+union sbc_vault_key_ctrl_s {
+	volatile uint32_t value;
+	struct {
+		volatile uint32_t vaultkey_sel: 2;    /*[1:0]*/
+		volatile uint32_t vaultkey_wp: 1;     /*[2]*/
+		volatile uint32_t vaultkey_sel_wp: 1; /*[3]*/
+		volatile uint32_t reserved1: 28;      /*[4-31]*/
+	} fields;
+}; /* 00000000c */
+#else
+union sbc_vault_key_ctrl_s {
+	volatile uint32_t value;
+	struct {
+		volatile uint32_t vaultkey_sel: 1;    /*[0]*/
+		volatile uint32_t vaultkey_wp: 1;     /*[1]*/
+		volatile uint32_t vaultkey_sel_wp: 1; /*[2]*/
+		volatile uint32_t reserved1: 29;      /*[3-31]*/
+	} fields;
+}; /* 00000000c */
+#endif
+
+union sbc_reserve_s {
+	volatile uint32_t value;
 };
 
-#define SELECT_VAL_KEY_1(sbase) do { \
-	sys_write32(sys_read32((sbase) + 0xc) & ~(BIT(0)), (sbase) + 0xc); \
-} while (false)
-
-#define SELECT_VAL_KEY_2(sbase) do { \
-	sys_write32(sys_read32((sbase) + 0xc) | BIT(0), (sbase) + 0xc); \
-} while (false)
+struct sbc_register_s {
+	union sbc_reserve_s reserved[3];               /* 00000000 */
+	union sbc_vault_key_ctrl_s sbc_vault_key_ctrl; /* 0000000c */
+};
 
 struct aspeed_sg {
 	uint32_t len;

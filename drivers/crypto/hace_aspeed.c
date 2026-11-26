@@ -120,6 +120,7 @@ static int aspeed_aes_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 	DEV_CRYPTO_DATA(ctx->device);
 	struct aspeed_hace_config *config = DEV_CFG(ctx->device);
 	struct aspeed_crypto_ctx *data = &state->data;
+	struct sbc_register_s *sbc_register = (struct sbc_register_s *)config->sbase;
 	int ret;
 
 	if (ctx->flags & CAP_RAW_KEY) {
@@ -128,14 +129,10 @@ static int aspeed_aes_crypt(struct cipher_ctx *ctx, unsigned char *in_buf,
 	} else { /*use secret vault key*/
 		uint8_t key_id = *((uint8_t *)ctx->key.handle);
 
-		if (key_id == 1) {
-			SELECT_VAL_KEY_1(config->sbase);
-		} else if (key_id == 2) {
-			SELECT_VAL_KEY_2(config->sbase);
-		} else {
-			LOG_ERR("key_id %x is invalid", key_id);
+		if (!(key_id > 0 && key_id <= HACE_VAULT_KEY_COUNT))
 			return -EINVAL;
-		}
+
+		sbc_register->sbc_vault_key_ctrl.fields.vaultkey_sel = (key_id - 1);
 		data->cmd |= HACE_CMD_AES_KEY_FROM_OTP;
 	}
 

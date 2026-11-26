@@ -17,6 +17,12 @@
 #ifndef ZEPHYR_DRIVERS_CRYPTO_ASPEED_PRIV_H_
 #define ZEPHYR_DRIVERS_CRYPTO_ASPEED_PRIV_H_
 
+#ifdef CONFIG_CRYPTO_ASPEED_G7
+#define HACE_VAULT_KEY_COUNT (4)
+#else
+#define HACE_VAULT_KEY_COUNT (2)
+#endif
+
 struct aspeed_crypto_ctx {
 	uint8_t ctx[64];
 	struct aspeed_sg src_sg;
