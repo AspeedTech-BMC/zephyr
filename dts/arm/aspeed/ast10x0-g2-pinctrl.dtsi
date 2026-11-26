@@ -1965,6 +1965,20 @@
 		bias-disable-desc = <PINCFG_DESC(0x5b0, 0, 1)>;
 		pull-up-disable-desc = <PINCFG_DESC(0x5b0, 2, 1)>;
 	};
+	/omit-if-no-ref/ pin_mdc0: pin_mdc0 {
+		ball = <J1>;
+		sig_descs = <SIG_DESC(0x448, 28, 1)>;
+		drive-strength-desc = <PINCFG_DESC(0x5ac, 20, 4)>;
+		bias-disable-desc = <PINCFG_DESC(0x5ac, 16, 1)>;
+		pull-up-disable-desc = <PINCFG_DESC(0x5ac, 18, 1)>;
+	};
+	/omit-if-no-ref/ pin_mdio0: pin_mdio0 {
+		ball = <J2>;
+		sig_descs = <SIG_DESC(0x44c, 0, 1)>;
+		drive-strength-desc = <PINCFG_DESC(0x5b0, 4, 4)>;
+		bias-disable-desc = <PINCFG_DESC(0x5b0, 0, 1)>;
+		pull-up-disable-desc = <PINCFG_DESC(0x5b0, 2, 1)>;
+	};
 	/omit-if-no-ref/ pin_spif2ck_i: pin_spif2ck_i {
 		ball = <K1>;
 		sig_descs = <SIG_DESC(0x44c, 4, 2)>;
