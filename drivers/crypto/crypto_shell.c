@@ -1213,6 +1213,12 @@ static void aes_cbc_vault(const struct shell *shell, size_t argc, char **argv)
 
 	shell_print(shell, "aes cbc vault key 2");
 	_crypto_test(shell, CRYPTO_CIPHER_ALGO_AES, CRYPTO_CIPHER_MODE_CBC, 2);
+
+	shell_print(shell, "aes cbc vault key 3");
+	_crypto_test(shell, CRYPTO_CIPHER_ALGO_AES, CRYPTO_CIPHER_MODE_CBC, 3);
+
+	shell_print(shell, "aes cbc vault key 4");
+	_crypto_test(shell, CRYPTO_CIPHER_ALGO_AES, CRYPTO_CIPHER_MODE_CBC, 4);
 }
 
 SHELL_STATIC_SUBCMD_SET_CREATE(crypto_cmds,
