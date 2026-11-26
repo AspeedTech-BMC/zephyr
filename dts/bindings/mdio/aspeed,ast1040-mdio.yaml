@@ -1,0 +1,15 @@
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: ASPEED AST1040 MDIO (PMI) controller
+
+compatible: "aspeed,ast1040-mdio"
+
+include: [mdio-controller.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  resets:
+    required: true
