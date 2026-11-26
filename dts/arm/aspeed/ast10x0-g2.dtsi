@@ -1273,6 +1273,17 @@
 			};
 		};
 
+		mdio: mdio@74040000 {
+			compatible = "aspeed,ast1040-mdio";
+			reg = <0x74040000 0x8>;
+			resets = <&sysrst SCU1_RESET_MII>;
+			pinctrl-0 = <pinctrl_mdio0_default>;
+			pinctrl-names = "default";
+			#address-cells = <1>;
+			#size-cells = <0>;
+			status = "disabled";
+		};
+
 		espi0: espi@74c05000 {
 			compatible = "aspeed,espi-ast1040", "aspeed,espi-v2";
 			reg = <0x74c05000 0x1000>;
