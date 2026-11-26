@@ -202,4 +202,7 @@
 #define pinctrl_usb2bh_default  &pin_usbb_ehci
 #define pinctrl_usb2bd_default  &pin_usbb_vhub
 
+/* MDIO */
+#define pinctrl_mdio0_default  &pin_mdc0 &pin_mdio0
+
 #endif /* _AST10X0_G2_PINCTRL_GROUPS_H_ */
