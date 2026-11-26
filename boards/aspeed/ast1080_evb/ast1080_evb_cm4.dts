@@ -18,9 +18,9 @@
 		zephyr,sram = &dram_rw_region;
 	};
 
-	dram_rw_region: memory@40000 {
+	dram_rw_region: memory@100000 {
 		device_type = "memory";
-		reg = <0x40000 DT_SIZE_K(14336 - 256 - 512 - 8)>;
+		reg = <DT_SIZE_M(1) DT_SIZE_K(14336 - 1024 - 512 - 8)>;
 	};
 
 	ipc_cm4_ss_data: memory@d7e000 {
@@ -52,7 +52,7 @@
 };
 
 &dram_ro_region {
-	reg = <0x0 DT_SIZE_K(256)>;
+	reg = <0x0 DT_SIZE_M(1)>;
 };
 
 &nvic {
