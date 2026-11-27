@@ -1,0 +1,23 @@
+# Copyright (c) 2026, ASPEED
+# SPDX-License-Identifier: Apache-2.0
+
+description: ASPEED UART DMA (UDMA) controller
+
+compatible: "aspeed,udma"
+
+include: base.yaml
+
+properties:
+  reg:
+    required: true
+
+  interrupts:
+    required: true
+
+  dma-timeout:
+    type: int
+    default: 80
+    description: |
+      UDMA timeout, in units of PCLK cycle * 14400 (about 0.195 ms per count
+      when PCLK is ~73.7 MHz). The value is shared by all UDMA channels and by
+      both directions (TX and RX).

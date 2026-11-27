@@ -151,6 +151,10 @@ enum udma_buffer_size_code {
 
 /* UART DMA */
 static uintptr_t udma_base = DT_REG_ADDR_BY_IDX(DT_INST(0, aspeed_udma), 0);
+
+/* UDMA timeout (TX and RX) in UDMA_TIMEOUT_TIMER units (PCLK cycle * 14400). */
+#define UDMA_DMA_TIMEOUT	DT_PROP(DT_INST(0, aspeed_udma), dma_timeout)
+BUILD_ASSERT(UDMA_DMA_TIMEOUT > 0, "dma-timeout must not be zero");
 static bool udma_init;
 static const struct device *udma_udev[UDMA_MAX_CHANNEL];
 static uint8_t udma_tx_rb[UDMA_MAX_CHANNEL][UDMA_TX_RBSZ] __aligned(CONFIG_DCACHE_LINE_SIZE);
@@ -981,7 +985,7 @@ static int udma_aspeed_init(void)
 	sys_write32(0xffffffff, udma_base + UDMA_RX_DMA_RST);
 	sys_write32(0x0, udma_base + UDMA_RX_DMA_RST);
 
-	sys_write32(0x200, udma_base + UDMA_TIMEOUT_TIMER);
+	sys_write32(UDMA_DMA_TIMEOUT, udma_base + UDMA_TIMEOUT_TIMER);
 
 	IRQ_CONNECT(DT_IRQ_BY_IDX(DT_INST(0, aspeed_udma), 0, irq),
 		    DT_IRQ_BY_IDX(DT_INST(0, aspeed_udma), 0, priority),
