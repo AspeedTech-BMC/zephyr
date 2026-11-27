@@ -195,6 +195,16 @@ struct uart_aspeed_data {
 	void *cb_data;
 
 	uint32_t iir_cache;
+
+	/*
+	 * UDMA mode: the TX INT_STS bit is cleared by the UDMA ISR only after the
+	 * callback returns. Latch the event instead: the ISR sets tx_evt, and
+	 * irq_update() moves it to tx_cur (consumed once per update), which is
+	 * what irq_is_pending() reports. tx_evt is atomic because the ISR and
+	 * irq_update() do not share a lock; tx_cur is protected by data->lock.
+	 */
+	atomic_t tx_evt;
+	bool tx_cur;
 };
 
 static void uart_aspeed_udma_cache_range(void *addr, size_t len,
@@ -698,14 +708,23 @@ static void uart_aspeed_irq_rx_disable(const struct device *dev)
 static int uart_aspeed_irq_rx_ready(const struct device *dev)
 {
 	int ret;
-	uint32_t iir_ai, sts;
+	uint32_t iir_ai, rptr, wptr, rx_en;
 	struct uart_aspeed_data *data = (struct uart_aspeed_data *)dev->data;
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	if (dev_cfg->dma) {
-		sts = sys_read32(udma_base + UDMA_RX_DMA_INT_STS);
-		ret = (sts & (0x1 << dev_cfg->dma_ch)) ? 1 : 0;
+		/*
+		 * UDMA_RX_DMA_INT_STS is only cleared by the UDMA ISR after the
+		 * callback returns, so
+		 * use the ring buffer pointers: data is ready as long as it has not been
+		 * read yet. Like IIR on ns16550, only report it while the RX interrupt
+		 * is enabled.
+		 */
+		rx_en = sys_read32(udma_base + UDMA_RX_DMA_INT_EN) & BIT(dev_cfg->dma_ch);
+		rptr = sys_read32(udma_base + UDMA_CHX_RX_RD_PTR(dev_cfg->dma_ch));
+		wptr = sys_read32(udma_base + UDMA_CHX_RX_WR_PTR(dev_cfg->dma_ch));
+		ret = (rx_en && rptr != wptr) ? 1 : 0;
 	} else {
 		iir_ai = (data->iir_cache & UART_IIR_AI_MASK) >> UART_IIR_AI_SHIFT;
 		ret = (iir_ai == UART_IIR_AI_RDA || iir_ai == UART_IIR_AI_TMOUT) ? 1 : 0;
@@ -755,14 +774,25 @@ static void uart_aspeed_irq_err_disable(const struct device *dev)
 static int uart_aspeed_irq_is_pending(const struct device *dev)
 {
 	int ret;
+	uint32_t rx_rptr, rx_wptr, rx_en;
 	struct uart_aspeed_data *data = (struct uart_aspeed_data *)dev->data;
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	if (dev_cfg->dma) {
-		ret = ((sys_read32(udma_base + UDMA_TX_DMA_INT_STS) |
-		       sys_read32(udma_base + UDMA_RX_DMA_INT_STS)) &
-		       dev_cfg->dma_ch) ? 1 : 0;
+		/*
+		 * RX: unread data in the RX ring buffer, but only while the RX interrupt
+		 *     is enabled: a callback that leaves RX alone (rx disabled) must not
+		 *     see it as pending forever.
+		 *     INT_STS is only cleared after the callback returns, so it
+		 *     cannot be used here.
+		 * TX: the TX event latched by the ISR and consumed by the last
+		 *     irq_update().
+		 */
+		rx_en = sys_read32(udma_base + UDMA_RX_DMA_INT_EN) & BIT(dev_cfg->dma_ch);
+		rx_rptr = sys_read32(udma_base + UDMA_CHX_RX_RD_PTR(dev_cfg->dma_ch));
+		rx_wptr = sys_read32(udma_base + UDMA_CHX_RX_WR_PTR(dev_cfg->dma_ch));
+		ret = ((rx_en && rx_rptr != rx_wptr) || data->tx_cur) ? 1 : 0;
 	} else {
 		ret = (!(data->iir_cache & UART_IIR_IPN)) ? 1 : 0;
 	}
@@ -778,8 +808,15 @@ static int uart_aspeed_irq_update(const struct device *dev)
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
 	k_spinlock_key_t key;
 
-	if (dev_cfg->dma)
+	if (dev_cfg->dma) {
+		key = k_spin_lock(&data->lock);
+
+		data->tx_cur = atomic_clear(&data->tx_evt) != 0;
+
+		k_spin_unlock(&data->lock, key);
+
 		return 1;
+	}
 
 	key = k_spin_lock(&data->lock);
 
@@ -799,6 +836,21 @@ static void uart_aspeed_irq_callback_set(const struct device *dev,
 
 	data->cb = cb;
 	data->cb_data = cb_data;
+
+	/* Drop TX events latched for a previous (or no) callback. */
+	atomic_clear(&data->tx_evt);
+	data->tx_cur = false;
+
+	k_spin_unlock(&data->lock, key);
+}
+
+/* Drop a TX event the callback did not consume (e.g. it never called irq_update()). */
+static void uart_aspeed_tx_latch_clear(struct uart_aspeed_data *data)
+{
+	k_spinlock_key_t key = k_spin_lock(&data->lock);
+
+	atomic_clear(&data->tx_evt);
+	data->tx_cur = false;
 
 	k_spin_unlock(&data->lock, key);
 }
@@ -823,8 +875,11 @@ static void udma_aspeed_isr(void *null_ptr)
 			continue;
 
 		data = (struct uart_aspeed_data *)udma_udev[i]->data;
+		if (tx_sts & BIT(i))
+			atomic_set(&data->tx_evt, 1);
 		if (data->cb)
 			data->cb(udma_udev[i], data->cb_data);
+		uart_aspeed_tx_latch_clear(data);
 	}
 
 	sys_write32(tx_sts, udma_base + UDMA_TX_DMA_INT_STS);
