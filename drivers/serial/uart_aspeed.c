@@ -350,16 +350,31 @@ static int uart_aspeed_configure(const struct device *dev,
 				 const struct uart_config *uart_cfg)
 {
 	int rc = 0;
+	int ret;
 	uint32_t reg;
-	uint32_t clk_rate, divisor;
+	uint32_t clk_rate = 0, divisor;
 	struct uart_aspeed_data *data = (struct uart_aspeed_data *)dev->data;
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
 	k_spinlock_key_t key = k_spin_lock(&data->lock);
 
 	/* set divisor for baudrate */
-	clock_control_get_rate(dev_cfg->clock_dev,
-			       dev_cfg->clk_id, &clk_rate);
-	divisor = clk_rate / (16 * uart_cfg->baudrate);
+	ret = clock_control_get_rate(dev_cfg->clock_dev, dev_cfg->clk_id, &clk_rate);
+	if (ret < 0) {
+		k_spin_unlock(&data->lock, key);
+		LOG_ERR("%s: cannot get the clock rate: %d", dev->name, ret);
+		return ret;
+	}
+
+	/* clk / 16 / baud, not clk / (16 * baud): the product could overflow 32 bits. */
+	divisor = uart_cfg->baudrate ? clk_rate / 16 / uart_cfg->baudrate : 0;
+
+	/* The 16-bit divisor latch cannot express a rate the clock is too slow for. */
+	if (divisor == 0 || divisor > 0xffff) {
+		k_spin_unlock(&data->lock, key);
+		LOG_ERR("%s: cannot set baud %u: clk=%u Hz gives divisor %u", dev->name,
+			uart_cfg->baudrate, clk_rate, divisor);
+		return -EINVAL;
+	}
 
 	reg = sys_read32(dev_cfg->base + UART_LCR);
 	reg |= UART_LCR_DLAB;
