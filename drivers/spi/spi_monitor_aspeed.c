@@ -1739,6 +1739,25 @@ static void ast1080_monitor_enable(const struct device *dev, bool enable)
 	ast2700_monitor_enable(dev, enable);
 }
 
+#if CONFIG_ASPEED_SPIM_LOG_SIZE > 0
+/*
+ * AST1080 programs SPIM_LOG_BASE with the same CM4-view address as
+ * AST1060, so reuse the AST1060 RAM log init. Nodes without
+ * "log-ram-size" keep the HW FIFO parser as the default ISR callback.
+ */
+static int ast1080_blocked_log_init(const struct device *dev)
+{
+	struct aspeed_spim_data *const data = dev->data;
+
+	if (data->log_info.log_max_sz == 0) {
+		data->isr_callback = ast2700_spim_blocked_log_parser;
+		return 0;
+	}
+
+	return ast1060_ram_log_init(dev);
+}
+#endif /* CONFIG_ASPEED_SPIM_LOG_SIZE > 0 */
+
 static void ast10x0_g2_filter_monitor_enable(const struct device *dev, bool enable)
 {
 	if (enable)
@@ -2348,7 +2367,11 @@ static const __maybe_unused struct aspeed_spim_soc_ops ast1080_spim_ops = {
 	.allow_cmd_table_init = spim_allow_cmd_table_init,
 	.monitor_enable    = ast1080_monitor_enable,
 	.ctrl_sw_rst       = spim_sw_rst,
+#if CONFIG_ASPEED_SPIM_LOG_SIZE > 0
+	.blocked_log_init  = ast1080_blocked_log_init,
+#else
 	.blocked_log_init  = NULL,
+#endif
 	.flash_rst_release = NULL,
 	.mux_config        = ast1080_ext_mux_config,
 	.dump_addr_priv    = ast2700_dump_addr_priv_table,
@@ -2556,6 +2579,7 @@ DT_INST_FOREACH_STATUS_OKAY(ASPEED_AST1060_SPIM_INIT)
 	.addr_priv_config     = DT_PROP(node_id, addr_priv_configs),	\
 	.addr_priv_config_num = DT_PROP_LEN(node_id, addr_priv_configs),\
 	), ())								\
+	.log_info.log_max_sz  = DT_PROP_OR(node_id, log_ram_size, 0),	\
 	.dev                  = DEVICE_DT_GET(node_id),			\
 },
 

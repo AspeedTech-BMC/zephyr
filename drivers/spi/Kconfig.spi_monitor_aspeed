@@ -19,7 +19,9 @@ config ASPEED_SPIM_LOG_SIZE
 	depends on SPI_MONITOR_ASPEED
 	default 2048
 	help
-	  Size in bytes of the non-cached RAM buffer used to record SPIM blocked
-	  transaction logs (AST1060 RAM-based log). Set to 0 for SoCs that use
-	  FIFO-based logging (e.g. AST2700) to eliminate the buffer entirely.
+	  Size in bytes of the RAM_NC buffer shared by the SPI monitors that
+	  record blocked transactions to RAM: AST1060, and AST1080 nodes with
+	  "log-ram-size". The other nodes report them through the HW FIFO.
+	  Set to 0 when only FIFO-based logging is used (e.g. AST2700) to
+	  eliminate the buffer entirely.
 

@@ -101,6 +101,26 @@ struct spim_log_info {
 typedef void (*spim_isr_callback_t)(const struct device *dev);
 void spim_isr_callback_install(const struct device *dev,
 	spim_isr_callback_t isr_callback);
+
+/**
+ * @brief Get the RAM blocked-log information of a SPI monitor.
+ *
+ * @param dev  SPI monitor device.
+ * @param info Filled with the log buffer address, its size in bytes and
+ *             the current SPIM_LOG_PTR value.
+ *
+ * @note On AST1080 the log buffer is located in D-cacheable memory and is
+ *       written by the SPI monitor hardware, not by the CPU. Invalidate the
+ *       buffer every time before reading log entries, e.g.
+ *       sys_cache_data_invd_range((void *)info->log_ram_addr,
+ *                                 info->log_max_sz);
+ *       otherwise stale entries may be read from the D-cache.
+ *
+ * @note On AST1080 entries use the SPIM FIFO format: bits[31:30] are
+ *       0 = command, 1 = write, 2 = read blocked, and the address is
+ *       (entry & 0xFFFFF) << 12. Locate valid entries with the log
+ *       pointer, not by the entry value.
+ */
 void spim_get_log_info(const struct device *dev, struct spim_log_info *info);
 uint32_t spim_get_ctrl_idx(const struct device *dev);
 void aspeed_spi_monitor_sw_rst(const struct device *dev);
