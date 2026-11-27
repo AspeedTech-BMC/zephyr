@@ -265,9 +265,12 @@ static int uart_aspeed_poll_in(const struct device *dev, unsigned char *c)
 	uint32_t rptr, wptr;
 	struct uart_aspeed_data *data = (struct uart_aspeed_data *)dev->data;
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	k_spinlock_key_t key;
 
 	if (dev_cfg->dma) {
+		/* RX_RD_PTR is protected by udma_lock, same as fifo_read(). */
+		key = k_spin_lock(&udma_lock);
+
 		rptr = sys_read32(udma_base + UDMA_CHX_RX_RD_PTR(dev_cfg->dma_ch));
 		wptr = sys_read32(udma_base + UDMA_CHX_RX_WR_PTR(dev_cfg->dma_ch));
 
@@ -277,14 +280,18 @@ static int uart_aspeed_poll_in(const struct device *dev, unsigned char *c)
 			rc = 0;
 			sys_write32((rptr + 1) % UDMA_RX_RBSZ, udma_base + UDMA_CHX_RX_RD_PTR(dev_cfg->dma_ch));
 		}
+
+		k_spin_unlock(&udma_lock, key);
 	} else {
+		key = k_spin_lock(&data->lock);
+
 		if (sys_read32(dev_cfg->base + UART_LSR) & UART_LSR_DR) {
 			*c = (unsigned char)sys_read32(dev_cfg->base + UART_RBR);
 			rc = 0;
 		}
-	}
 
-	k_spin_unlock(&data->lock, key);
+		k_spin_unlock(&data->lock, key);
+	}
 
 	return rc;
 }
@@ -295,10 +302,12 @@ static void uart_aspeed_poll_out(const struct device *dev,
 	struct uart_aspeed_data *data = (struct uart_aspeed_data *)dev->data;
 	struct uart_aspeed_config *dev_cfg = (struct uart_aspeed_config *)dev->config;
 	uint32_t rptr, wptr;
-
-	k_spinlock_key_t key = k_spin_lock(&data->lock);
+	k_spinlock_key_t key;
 
 	if (dev_cfg->dma) {
+		/* TX_WR_PTR is protected by udma_lock, same as fifo_fill(). */
+		key = k_spin_lock(&udma_lock);
+
 		do {
 			rptr = sys_read32(udma_base + UDMA_CHX_TX_RD_PTR(dev_cfg->dma_ch));
 			wptr = sys_read32(udma_base + UDMA_CHX_TX_WR_PTR(dev_cfg->dma_ch));
@@ -306,14 +315,19 @@ static void uart_aspeed_poll_out(const struct device *dev,
 
 		data->tx_rb[wptr] = c;
 		uart_aspeed_udma_tx_flush(data, wptr, 1);
+
 		sys_write32((wptr + 1) % UDMA_TX_RBSZ, udma_base + UDMA_CHX_TX_WR_PTR(dev_cfg->dma_ch));
+
+		k_spin_unlock(&udma_lock, key);
 	} else {
+		key = k_spin_lock(&data->lock);
+
 		while (!(sys_read32(dev_cfg->base + UART_LSR) & UART_LSR_THRE))
 			;
 		sys_write32(c, dev_cfg->base + UART_THR);
-	}
 
-	k_spin_unlock(&data->lock, key);
+		k_spin_unlock(&data->lock, key);
+	}
 }
 
 static int uart_aspeed_err_check(const struct device *dev)
