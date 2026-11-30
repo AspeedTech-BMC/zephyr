@@ -772,8 +772,43 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 		}
 	}
 
-	if (ret)
+	if (ret) {
 		LOG_ERR("%s: prog failed", __func__);
+		return ret;
+	}
+
+	/* Confirm every requested bit actually latched before reporting success */
+	for (int i = 0; i < size; i++) {
+		uint32_t rdata;
+		uint32_t wanted;
+
+		if (cfg->gran_bits == 32)
+			wanted = ((uint32_t *)buf)[i];
+		else
+			wanted = ((uint16_t *)buf)[i];
+
+		ret = otp_read_data(dev, offset + i, &rdata);
+		if (ret == -OTP_CMD_ERR_REGION_FAIL) {
+			/* Write-allowed but read-protected - the program above
+			 * already succeeded, so don't fail over being unable
+			 * to verify it.
+			 */
+			ret = 0;
+			continue;
+		}
+		if (ret)
+			break;
+
+		if (cfg->gran_bits != 32)
+			rdata = (uint16_t)rdata;
+
+		if ((rdata & wanted) != wanted) {
+			LOG_ERR("%s: offset 0x%x verify failed: want 0x%x got 0x%x",
+				__func__, offset + i, wanted, rdata);
+			ret = -EIO;
+			break;
+		}
+	}
 
 	return ret;
 }
