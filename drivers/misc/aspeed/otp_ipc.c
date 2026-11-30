@@ -225,6 +225,31 @@ static int otp_region_protect_group_slice(const struct otp_region_protect *prot,
 	return 0;
 }
 
+/*
+ * ipm_send()'s tx slot stays busy until the remote side acks the previous
+ * reply, which can briefly outlast this one - retry instead of dropping the
+ * result we just computed. Bounded so a stuck remote can't wedge this
+ * thread forever; log if every attempt still fails, since otherwise a lost
+ * reply leaves no trace anywhere.
+ */
+#define OTP_IPC_REPLY_RETRIES		20
+#define OTP_IPC_REPLY_RETRY_DELAY_US	500
+
+static void otp_ipc_reply(const struct device *ipmdev, const uint32_t *resp)
+{
+	int rc = 0;
+
+	for (int i = 0; i < OTP_IPC_REPLY_RETRIES; i++) {
+		rc = ipm_send(ipmdev, 0, IPC_CHANNEL_ID_OTP, resp, 8 * sizeof(uint32_t));
+		if (rc != -EBUSY)
+			break;
+		k_busy_wait(OTP_IPC_REPLY_RETRY_DELAY_US);
+	}
+
+	if (rc)
+		LOG_WRN("otp_ipc: dev=%s reply send failed: %d", ipmdev->name, rc);
+}
+
 static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 		       uint32_t id, volatile void *msg_data)
 {
@@ -390,7 +415,7 @@ done:
 	LOG_DBG("otp_ipc: dev=%s seq=%u op=%u addr=0x%x count=%u status=%d",
 		ipmdev->name, seq, op, addr, count, status);
 
-	ipm_send(ipmdev, 0, IPC_CHANNEL_ID_OTP, resp, sizeof(resp));
+	otp_ipc_reply(ipmdev, resp);
 }
 
 int otp_ipc_enable(void)
