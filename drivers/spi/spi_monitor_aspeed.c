@@ -1758,6 +1758,27 @@ static int ast1080_blocked_log_init(const struct device *dev)
 }
 #endif /* CONFIG_ASPEED_SPIM_LOG_SIZE > 0 */
 
+static void ast1080_misc_lock(const struct device *dev)
+{
+	const struct aspeed_spim_config *config = dev->config;
+	uint32_t reg_val;
+
+	acquire_spim_device(dev);
+
+	/* SPIM_CTRL can no longer be written once SPIM_CTRL_REG_LOCK is set */
+	reg_val = sys_read32(config->ctrl_base + SPIM_CTRL);
+	reg_val |= SPIM_BLOCK_FIFO_CTRL_LOCK | SPIM_SW_RST_CTRL_LOCK;
+	sys_write32(reg_val, config->ctrl_base + SPIM_CTRL);
+
+	reg_val = sys_read32(config->ctrl_base + SPIM_LOCK_REG);
+	reg_val |= SPIM_CTRL_REG_LOCK |
+		   SPIM_LOG_BASE_ADDR_REG_LOCK |
+		   SPIM_LOG_CTRL_REG_LOCK;
+	sys_write32(reg_val, config->ctrl_base + SPIM_LOCK_REG);
+
+	release_spim_device(dev);
+}
+
 static void ast10x0_g2_filter_monitor_enable(const struct device *dev, bool enable)
 {
 	if (enable)
@@ -2377,7 +2398,7 @@ static const __maybe_unused struct aspeed_spim_soc_ops ast1080_spim_ops = {
 	.dump_addr_priv    = ast2700_dump_addr_priv_table,
 	.addr_priv_lock    = ast2700_addr_priv_table_lock,
 	.addr_priv_remove_all = ast2700_addr_priv_remove_all,
-	.misc_lock         = NULL,
+	.misc_lock         = ast1080_misc_lock,
 };
 
 /* For AST10X0_G2 SPI Filter */
