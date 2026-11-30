@@ -720,6 +720,18 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret;
 
+	/* count==0 would still burn stale OTP_WDATA_0..3 left from a prior call */
+	if (size == 0)
+		return -EINVAL;
+
+	if (size == 1) {
+		uint32_t wval = cfg->gran_bits == 32 ? ((uint32_t *)buf)[0] : ((uint16_t *)buf)[0];
+
+		/* A value of 0 sets no bits (OTP only burns 0->1) and may have side effects */
+		if (wval == 0)
+			return 0;
+	}
+
 	if (cfg->gran_bits == 32) {
 		uint32_t *data = (uint32_t *)buf;
 
@@ -731,12 +743,33 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 		uint32_t *data32 = (uint32_t *)buf;
 		uint16_t *data = (uint16_t *)buf;
 
-		if (size == 1)
+		if (size == 1) {
+			/*
+			 * Only matters for ECC regions: programming over a mismatched
+			 * existing value ORs stale bits into the stored word and leaves
+			 * its ECC code inconsistent, which surfaces later as an
+			 * uncorrectable ECC error on read.
+			 */
+			if (otp_region_ecc_active(dev, offset)) {
+				uint32_t rdata;
+
+				ret = otp_read_data(dev, offset, &rdata);
+				if (ret)
+					return ret;
+
+				if ((uint16_t)rdata != 0 && (uint16_t)rdata != data[0]) {
+					LOG_ERR("%s: 0x%x holds 0x%x, prog 0x%x would corrupt ECC",
+						__func__, offset, (uint16_t)rdata, data[0]);
+					return -EEXIST;
+				}
+			}
+
 			ret = otp_prog_data(dev, offset, data[0]);
-		else if (size % 2 != 0)
+		} else if (size % 2 != 0) {
 			ret = -EINVAL;
-		else
+		} else {
 			ret = otp_prog_multi_data(dev, offset, data32, size / 2);
+		}
 	}
 
 	if (ret)
