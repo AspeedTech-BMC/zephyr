@@ -177,6 +177,15 @@ static void ipc_thread(const void *dev)
 			if ((status & BIT(i)) && data->callback[i]) {
 				msg_base = base + IPCR_DATA0 + IPC_MAX_MSG_SIZE * i;
 				data->callback[i](dev, data->user_data[i], i, (void *)msg_base);
+				/*
+				 * Cleared only after the callback returns (it may
+				 * have already sent a reply), not before - this
+				 * assumes the sender waits for its own transmit-busy
+				 * bit to clear before it reuses this channel for a
+				 * new request. A sender that instead fires its next
+				 * request as soon as it sees the reply, without that
+				 * wait, could have this clear erase it.
+				 */
 				sys_write32(BIT(i), base + IPCR_STATUS);
 				handled = true;
 			}
