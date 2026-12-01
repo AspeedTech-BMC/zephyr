@@ -13,6 +13,7 @@
 #include <zephyr/device.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/sys/__assert.h>
 #include <zephyr/sys/byteorder.h>
 #include <zephyr/drivers/misc/aspeed/otp_ast27xx.h>
 
@@ -268,6 +269,19 @@ struct otp_region_ecc {
 	bool ecc_en;
 };
 
+/*
+ * Number of independent per-caller state slots. Slot 0 is reserved for any
+ * caller that never bound (a local, non-IPC caller, or BootMCU's own code if
+ * it ever calls in directly) - kept distinct from every real IPC master so
+ * an unbound caller can never share state with one. Slots 1.. map to
+ * otp_ipc.c's enum otp_ipc_master (SSP, non-secure CA35) offset by one; this
+ * count must stay in sync with OTP_IPC_MASTER_COUNT there (+1 for slot 0).
+ * Named distinctly from the unrelated OTP_MASTER/OTP_M0..M5 hardware
+ * command-bank macros above - this is "which external caller", not "which
+ * hardware port".
+ */
+#define OTP_MASTER_SLOT_COUNT 3
+
 struct otp_ast27xx_drv_state {
 	bool in_use;
 	/* Hardware-latched ECC strap read at init; never changes afterward. */
@@ -275,12 +289,72 @@ struct otp_ast27xx_drv_state {
 	/*
 	 * Starts equal to otp_hw_gbl_ecc_effect. Software may still turn it on, but
 	 * once otp_hw_gbl_ecc_effect latched as 1, it can never be turned back off.
+	 * One slot per caller (see OTP_MASTER_SLOT_COUNT) so one master's
+	 * override can't leak into another's reads/programs.
 	 */
-	int sw_gbl_ecc_en;
+	int sw_gbl_ecc_en[OTP_MASTER_SLOT_COUNT];
 #if !defined(CONFIG_SOC_SERIES_AST10x0_G2) && !defined(CONFIG_BOARD_AST2700_EVB_AST2700_A1_BOOTMCU)
-	struct otp_region_ecc region_ecc_tbl[OTP_REGION_ID_MAX];
+	struct otp_region_ecc region_ecc_tbl[OTP_MASTER_SLOT_COUNT][OTP_REGION_ID_MAX];
 #endif
+	/* Per-caller read-mode preference (enum otp_read_mode) - see otp_read_data(). */
+	int read_mode[OTP_MASTER_SLOT_COUNT];
+	/*
+	 * Identifies which caller slot above belongs to the thread currently
+	 * calling in, without changing any public function signature: each
+	 * IPC master has its own fixed, dedicated service thread for its
+	 * whole lifetime (see ipm_bootmcu.c), so otp_ast2700_bind_master()
+	 * records that mapping once and otp_current_master() looks it up by
+	 * k_current_get(). Each slot is only ever written by its own thread,
+	 * so this is race-free without needing a lock. A thread that never
+	 * bound (e.g. a local, non-IPC caller) falls back to slot 0, which
+	 * no real IPC master is ever bound to (see OTP_MASTER_SLOT_COUNT).
+	 */
+	k_tid_t master_thread[OTP_MASTER_SLOT_COUNT];
 };
+
+static int otp_current_master(const struct otp_ast27xx_drv_state *state)
+{
+	k_tid_t self = k_current_get();
+
+	for (int i = 0; i < OTP_MASTER_SLOT_COUNT; i++) {
+		if (state->master_thread[i] == self)
+			return i;
+	}
+
+	return 0;
+}
+
+/*
+ * Not part of struct otp_driver_api - a direct, AST2700-specific hook so
+ * otp_ipc.c can tell the driver which caller slot its own service thread
+ * maps to, without adding a "master" parameter to every otp_* call.
+ *
+ * master is otp_ipc.c's own 0-based enum otp_ipc_master index; it's shifted
+ * up by one here so slot 0 stays reserved for unbound callers (see
+ * OTP_MASTER_SLOT_COUNT) instead of colliding with master 0 (SSP).
+ */
+void otp_ast2700_bind_master(const struct device *dev, int master)
+{
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int slot = master + 1;
+
+	/*
+	 * Fires the moment a caller passes a master id this driver has no
+	 * slot for - e.g. otp_ipc.c grew another IPC channel without
+	 * OTP_MASTER_SLOT_COUNT being bumped to match. Deliberately loud
+	 * instead of silently falling back to a shared slot, which would
+	 * otherwise surface later as two masters' ECC/read-mode state
+	 * mysteriously interfering with each other.
+	 */
+	__ASSERT(master >= 0 && slot < OTP_MASTER_SLOT_COUNT,
+		 "master %d has no state slot (OTP_MASTER_SLOT_COUNT=%d) - bump it",
+		 master, OTP_MASTER_SLOT_COUNT);
+
+	if (master < 0 || slot >= OTP_MASTER_SLOT_COUNT)
+		return;
+
+	state->master_thread[slot] = k_current_get();
+}
 
 #if !defined(CONFIG_SOC_SERIES_AST10x0_G2) && !defined(CONFIG_BOARD_AST2700_EVB_AST2700_A1_BOOTMCU)
 /*
@@ -326,13 +400,14 @@ static const struct otp_region_ecc otp_region_ecc_defaults[OTP_REGION_ID_MAX] = 
 static bool otp_region_ecc_active(const struct device *dev, uint32_t offset)
 {
 	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int master = otp_current_master(state);
 
 #if defined(CONFIG_SOC_SERIES_AST10x0_G2) || defined(CONFIG_BOARD_AST2700_EVB_AST2700_A1_BOOTMCU)
 	/* Region layout/ECC table above is AST2700-A2-specific; TBD on AST1040, skipped on A1 */
-	return state->sw_gbl_ecc_en;
+	return state->sw_gbl_ecc_en[master];
 #else
 	for (int i = 0; i < OTP_REGION_ID_MAX; i++) {
-		const struct otp_region_ecc *region = &state->region_ecc_tbl[i];
+		const struct otp_region_ecc *region = &state->region_ecc_tbl[master][i];
 
 		if (offset < region->start || offset >= region->end)
 			continue;
@@ -340,7 +415,7 @@ static bool otp_region_ecc_active(const struct device *dev, uint32_t offset)
 		if (!region->ecc_supported)
 			return false;
 
-		return state->sw_gbl_ecc_en || region->ecc_en;
+		return state->sw_gbl_ecc_en[master] || region->ecc_en;
 	}
 
 	return false;
@@ -537,13 +612,58 @@ static void aspeed_otp_set_dap_vrr_default(const struct device *dev)
 #endif
 }
 
+/*
+ * Fully (re)writes OTP_DAP_RQ for the given read mode before a read, instead
+ * of only patching the VRR field back to default afterward - that partial
+ * restore left the IREF bits a margin-mode caller set behind for the next
+ * read to inherit. Called with this caller's own otp_current_master() slot,
+ * so one master's margin-mode read-screening session can never leak into
+ * another's normal reads.
+ */
+static void aspeed_otp_apply_read_mode(const struct device *dev, int mode)
+{
+#if defined(CONFIG_SOC_SERIES_AST10x0_G2)
+	ARG_UNUSED(dev);
+	ARG_UNUSED(mode);
+#else
+	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	uint32_t val, new_val, ver;
+
+	/* DAP timing values below are only characterized for AST2700-A2 */
+	aspeed_chip_version(dev, &ver);
+	if (ver != OTP_AST2700_A2)
+		return;
+
+	new_val = mode == OTP_READ_MODE_MARGIN ? OTP_MARGIN_TIMING : OTP_NORMAL_TIMING;
+
+	/* HW requirement: OTP_DAP_RQ must be read 8 times; sys_read32() is a
+	 * volatile access so the compiler cannot merge/drop the repeated reads.
+	 */
+	for (int i = 0; i < 8; i++)
+		val = sys_read32(cfg->base + OTP_DAP_RQ);
+
+	if (new_val == val)
+		return;
+
+	/* HW requirement: OTP_DAP_RQ must be written 8 times; sys_write32() is a
+	 * volatile access so the compiler cannot merge/drop the repeated writes.
+	 */
+	for (int i = 0; i < 8; i++)
+		sys_write32(new_val, cfg->base + OTP_DAP_RQ);
+
+	/* Wait for VRR/IREF to settle before issuing the next OTP command */
+	k_busy_wait(7);
+#endif
+}
+
 static int otp_read_data(const struct device *dev, uint32_t offset, uint32_t *data)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
 	int ret;
 	bool ecc_en = otp_region_ecc_active(dev, offset);
 
-	aspeed_otp_set_dap_vrr_default(dev);
+	aspeed_otp_apply_read_mode(dev, state->read_mode[otp_current_master(state)]);
 
 	sys_write32(offset, cfg->base + OTP_ADDR);
 	otp_ecc_cfg(dev, ecc_en, false);
@@ -564,10 +684,13 @@ static int otp_read_data(const struct device *dev, uint32_t offset, uint32_t *da
 
 /*
  * Raw (non-ECC) read used to probe a word's hardware ECC code directly,
- * independent of the addressed region's own ECC policy. No restore-to-
- * default call afterward - unlike otp_read_data(), this is a standalone
- * diagnostic read, not part of the normal read path other code relies on
- * being left in its default ECC config.
+ * independent of the addressed region's own ECC policy. Always reads in
+ * normal mode regardless of this caller's own read-mode preference, since
+ * this probes what's actually burned, not what a margin-screening session
+ * is currently looking at. No restore-to-default call afterward - unlike
+ * otp_read_data(), this is a standalone diagnostic read, not part of the
+ * normal read path other code relies on being left in its default ECC
+ * config.
  */
 static int aspeed_otp_read_ecc_code(const struct device *dev, uint32_t offset,
 				    uint32_t *data, uint32_t *ecc_code)
@@ -575,7 +698,7 @@ static int aspeed_otp_read_ecc_code(const struct device *dev, uint32_t offset,
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret;
 
-	aspeed_otp_set_dap_vrr_default(dev);
+	aspeed_otp_apply_read_mode(dev, OTP_READ_MODE_NORMAL);
 
 	sys_write32(offset, cfg->base + OTP_ADDR);
 	otp_ecc_cfg(dev, false, true);
@@ -820,7 +943,8 @@ static int aspeed_otp_ecc_init(const struct device *dev)
 #if defined(CONFIG_SOC_SERIES_AST10x0_G2)
 	/* OTPSTRAP14 location is AST2700-specific; region layout is TBD on AST1040 */
 	state->otp_hw_gbl_ecc_effect = 0x0;
-	state->sw_gbl_ecc_en = 0x0;
+	for (int m = 0; m < OTP_MASTER_SLOT_COUNT; m++)
+		state->sw_gbl_ecc_en[m] = 0x0;
 
 	return 0;
 #else
@@ -839,11 +963,15 @@ static int aspeed_otp_ecc_init(const struct device *dev)
 
 	val = sys_read32(cfg->base + OTP_RDATA);
 	state->otp_hw_gbl_ecc_effect = (val & 0x1) ? 0x1 : 0x0;
-	state->sw_gbl_ecc_en = state->otp_hw_gbl_ecc_effect;
 
+	for (int m = 0; m < OTP_MASTER_SLOT_COUNT; m++) {
+		state->sw_gbl_ecc_en[m] = state->otp_hw_gbl_ecc_effect;
+		state->read_mode[m] = OTP_READ_MODE_NORMAL;
 #if !defined(CONFIG_BOARD_AST2700_EVB_AST2700_A1_BOOTMCU)
-	memcpy(state->region_ecc_tbl, otp_region_ecc_defaults, sizeof(state->region_ecc_tbl));
+		memcpy(state->region_ecc_tbl[m], otp_region_ecc_defaults,
+		       sizeof(state->region_ecc_tbl[m]));
 #endif
+	}
 
 	return 0;
 #endif
@@ -895,6 +1023,12 @@ static int aspeed_otp_get_rom_patch_version(const struct device *dev, uint32_t *
 #endif
 }
 
+/*
+ * Only records this caller's own read-mode preference; the actual
+ * OTP_DAP_RQ write happens per-read in otp_read_data(), via
+ * aspeed_otp_apply_read_mode(), so it's always derived fresh from
+ * whichever master is actually doing the read.
+ */
 static int aspeed_otp_set_read_mode(const struct device *dev, uint32_t mode)
 {
 #if defined(CONFIG_SOC_SERIES_AST10x0_G2)
@@ -903,7 +1037,7 @@ static int aspeed_otp_set_read_mode(const struct device *dev, uint32_t mode)
 
 	return -ENOTSUP;
 #else
-	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
 	uint32_t ver;
 
 	/* DAP timing values below are only characterized for AST2700-A2 */
@@ -911,12 +1045,8 @@ static int aspeed_otp_set_read_mode(const struct device *dev, uint32_t mode)
 	if (ver != OTP_AST2700_A2)
 		return -ENOTSUP;
 
-	/* HW requirement: OTP_DAP_RQ must be written 8 times; sys_write32() is a
-	 * volatile access so the compiler cannot merge/drop the repeated writes.
-	 */
-	for (int i = 0; i < 8; i++)
-		sys_write32(mode == OTP_READ_MODE_MARGIN ? OTP_MARGIN_TIMING : OTP_NORMAL_TIMING,
-			    cfg->base + OTP_DAP_RQ);
+	state->read_mode[otp_current_master(state)] =
+		mode == OTP_READ_MODE_MARGIN ? OTP_READ_MODE_MARGIN : OTP_READ_MODE_NORMAL;
 
 	return 0;
 #endif
@@ -1086,10 +1216,11 @@ static int otp_ast27xx_init(const struct device *dev)
 static int aspeed_otp_ecc_get_status(const struct device *dev, int *ecc_status)
 {
 	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int master = otp_current_master(state);
 
 	if (state->otp_hw_gbl_ecc_effect)
 		*ecc_status = OTP_ECC_GLOBAL_HW_ENABLED;
-	else if (state->sw_gbl_ecc_en)
+	else if (state->sw_gbl_ecc_en[master])
 		*ecc_status = OTP_ECC_GLOBAL_SW_ENABLED;
 	else
 		*ecc_status = OTP_ECC_GLOBAL_DISABLED;
@@ -1104,7 +1235,7 @@ static int aspeed_otp_ecc_set_enable(const struct device *dev, bool enable)
 	if (!enable && state->otp_hw_gbl_ecc_effect)
 		return -EACCES;
 
-	state->sw_gbl_ecc_en = enable ? 1 : 0;
+	state->sw_gbl_ecc_en[otp_current_master(state)] = enable ? 1 : 0;
 
 	return 0;
 }
@@ -1114,12 +1245,13 @@ static int aspeed_otp_ecc_get_policy(const struct device *dev, uint32_t region,
 				     bool *ecc_en, bool *ecc_supported)
 {
 	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int master = otp_current_master(state);
 
 	if (region >= OTP_REGION_ID_MAX)
 		return -EINVAL;
 
-	*ecc_en = state->region_ecc_tbl[region].ecc_en;
-	*ecc_supported = state->region_ecc_tbl[region].ecc_supported;
+	*ecc_en = state->region_ecc_tbl[master][region].ecc_en;
+	*ecc_supported = state->region_ecc_tbl[master][region].ecc_supported;
 
 	return 0;
 }
@@ -1127,13 +1259,14 @@ static int aspeed_otp_ecc_get_policy(const struct device *dev, uint32_t region,
 static int aspeed_otp_ecc_set_policy(const struct device *dev, uint32_t region, bool ecc_en)
 {
 	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int master = otp_current_master(state);
 
 	if (region >= OTP_REGION_ID_MAX)
 		return -EINVAL;
-	if (ecc_en && !state->region_ecc_tbl[region].ecc_supported)
+	if (ecc_en && !state->region_ecc_tbl[master][region].ecc_supported)
 		return -EINVAL;
 
-	state->region_ecc_tbl[region].ecc_en = ecc_en;
+	state->region_ecc_tbl[master][region].ecc_en = ecc_en;
 
 	return 0;
 }

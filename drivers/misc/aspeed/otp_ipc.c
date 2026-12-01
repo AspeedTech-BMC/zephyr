@@ -12,6 +12,14 @@
 
 LOG_MODULE_REGISTER(otp_ipc, CONFIG_MISC_ASPEED_LOG_LEVEL);
 
+/*
+ * Direct hook into the AST2700 OTP driver (not part of struct
+ * otp_driver_api): tells it which caller slot the calling thread maps to,
+ * so its per-master ECC/read-mode state (see otp_ast2700.c) stays isolated
+ * between masters without adding a "master" parameter to every otp_* call.
+ */
+extern void otp_ast2700_bind_master(const struct device *dev, int master);
+
 #define IPC_DEV_SSP_BOOTMCU		"ipc1@400"
 #define IPC_DEV_NS_CA35_BOOTMCU		"ipc1@200"
 #define OTP_DEV				DEVICE_DT_GET(DT_INST(0, aspeed_ast27xx_otp))
@@ -262,6 +270,9 @@ static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 	const struct device *dev = OTP_DEV;
 	int master = otp_ipc_master_from_dev(ipmdev);
 	int status;
+
+	if (master >= 0)
+		otp_ast2700_bind_master(dev, master);
 
 	if (!otp_ipc_op_allowed(master, op)) {
 		LOG_WRN("otp_ipc: dev=%s op=%u denied", ipmdev->name, op);
