@@ -74,6 +74,14 @@ static const uint8_t otp_ipc_op_allowed_masters[] = {
  * Per-region bitmask of which masters may OTP_IPC_OP_READ/OTP_IPC_OP_PROGRAM
  * that region. Starts at OTP_IPC_MASTERS_ALL for every region; tighten
  * individual entries once there's an actual policy to enforce.
+ *
+ * PUF is denied to the non-secure CA35 by default - it's the chip-unique
+ * hardware root of trust, so it shouldn't be reachable from a non-secure
+ * master regardless of product stage. SEC (and the rest) are left open here
+ * for development convenience in this reference code; production builds
+ * should revisit SEC (and whatever else that product puts there) and
+ * restrict it the same way, since what belongs there and who should reach
+ * it varies per product/customer.
  */
 static const uint8_t otp_ipc_region_allowed_masters[OTP_REGION_ID_MAX] = {
 	[OTP_REGION_ID_ROM] = OTP_IPC_MASTERS_ALL,
@@ -84,7 +92,7 @@ static const uint8_t otp_ipc_region_allowed_masters[OTP_REGION_ID_MAX] = {
 	[OTP_REGION_ID_USR] = OTP_IPC_MASTERS_ALL,
 	[OTP_REGION_ID_SEC] = OTP_IPC_MASTERS_ALL,
 	[OTP_REGION_ID_CAL] = OTP_IPC_MASTERS_ALL,
-	[OTP_REGION_ID_PUF] = OTP_IPC_MASTERS_ALL,
+	[OTP_REGION_ID_PUF] = OTP_IPC_MASTER_BIT(OTP_IPC_MASTER_SSP),
 };
 
 static int otp_ipc_master_from_dev(const struct device *ipmdev)
