@@ -261,11 +261,25 @@ static void otp_ipc_reply(const struct device *ipmdev, const uint32_t *resp)
 static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 		       uint32_t id, volatile void *msg_data)
 {
-	uint32_t *buf = (uint32_t *)msg_data;
-	uint32_t addr = buf[0];
-	uint32_t seq = OTP_IPC_REQ_SEQ(buf[1]);
-	uint32_t op = OTP_IPC_UNPACK_OP(buf[1]);
-	uint32_t count = OTP_IPC_UNPACK_COUNT(buf[1]);
+	/*
+	 * Snapshot the whole request through msg_data's volatile qualifier
+	 * before validating or using any of it. Without this copy, reading
+	 * addr/op/count/payload as plain (non-volatile) uint32_t would let
+	 * the compiler re-read them from the live mailbox registers after
+	 * the access check below, and a sender able to keep updating its own
+	 * data registers past that point (the non-secure CA35 is one such
+	 * sender) could change the request between the check and the use.
+	 */
+	volatile uint32_t *vbuf = (volatile uint32_t *)msg_data;
+	uint32_t req[8];
+
+	for (int i = 0; i < 8; i++)
+		req[i] = vbuf[i];
+
+	uint32_t addr = req[0];
+	uint32_t seq = OTP_IPC_REQ_SEQ(req[1]);
+	uint32_t op = OTP_IPC_UNPACK_OP(req[1]);
+	uint32_t count = OTP_IPC_UNPACK_COUNT(req[1]);
 	uint32_t resp[8] = {0};
 	const struct device *dev = OTP_DEV;
 	int master = otp_ipc_master_from_dev(ipmdev);
@@ -324,7 +338,7 @@ static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 		}
 
 		for (uint32_t i = 0; i < count; i++)
-			data[i] = ((uint16_t *)&buf[2])[i];
+			data[i] = ((uint16_t *)&req[2])[i];
 
 		status = otp_program_multi(dev, addr, data, count);
 		break;
@@ -353,7 +367,7 @@ static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 		break;
 	}
 	case OTP_IPC_OP_ECC_SET_POLICY: {
-		status = otp_ecc_set_policy(dev, count, buf[2] != 0);
+		status = otp_ecc_set_policy(dev, count, req[2] != 0);
 		break;
 	}
 	case OTP_IPC_OP_GET_REVID: {
