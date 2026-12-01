@@ -30,6 +30,8 @@ LOG_MODULE_REGISTER(udc_aspeed, CONFIG_UDC_DRIVER_LOG_LEVEL);
 #define ASPEED_USB_EP_ACK_IER		0x10
 #define ASPEED_USB_EP_ACK_ISR		0x18
 #define ASPEED_USB_DEV_RESET		0x20
+#define ASPEED_USB_STS			0x24
+#define ASPEED_USB_EP_TOGGLE		0x28
 #define ASPEED_USB_EP0_CTRL		0x30
 #define ASPEED_USB_EP0_DATA_BUFF	0x34
 #define ASPEED_USB_SETUP_DATA0		0x80
@@ -44,6 +46,10 @@ LOG_MODULE_REGISTER(udc_aspeed, CONFIG_UDC_DRIVER_LOG_LEVEL);
 #define ROOT_PHY_CLK_EN			BIT(31)
 #define ROOT_PHY_RESET_DIS		BIT(11)
 #define ROOT_UPSTREAM_EN		BIT(0)
+
+#define STS_HIGHSPEED			BIT(27)
+
+#define EP_TOGGLE_SET_EPNUM(x)		((x) & 0x1f)
 
 #define ISR_EP_NAK			BIT(17)
 #define ISR_EP_ACK_STALL		BIT(16)
@@ -126,6 +132,8 @@ struct aspeed_udc_data {
 	uint8_t free_ep_idx;
 	uint8_t max_epns;
 	bool attached;
+	/* Bus reset seen, report UDC_EVT_RESET again on the first SETUP */
+	atomic_t reset_pending;
 	struct k_work work;
 	struct k_msgq event_msgq;
 };
@@ -164,6 +172,13 @@ static inline uintptr_t aspeed_udc_base(const struct device *dev)
 static inline uintptr_t aspeed_udc_ep_reg(const struct device *dev, uint8_t hw_ep)
 {
 	return aspeed_udc_base(dev) + ASPEED_EP_OFFSET + (0x10 * (hw_ep - 1));
+}
+
+/* Reset the data toggle of a pool endpoint to DATA0 */
+static inline void aspeed_udc_ep_reset_toggle(const struct device *dev, uint8_t hw_ep)
+{
+	sys_write32(EP_TOGGLE_SET_EPNUM(hw_ep - 1),
+		    aspeed_udc_base(dev) + ASPEED_USB_EP_TOGGLE);
 }
 
 static uint32_t aspeed_udc_ep_ack_mask(const struct aspeed_udc_data *priv)
@@ -348,6 +363,16 @@ static int aspeed_udc_handle_setup(const struct device *dev)
 
 	setup = (void *)(aspeed_udc_base(dev) + ASPEED_USB_SETUP_DATA0);
 
+	/*
+	 * The bus reset interrupt fires before the HS chirp handshake, so
+	 * the speed read on that reset is not valid yet. Report the reset
+	 * again on the first SETUP after it, when the stack can read the
+	 * negotiated speed.
+	 */
+	if (atomic_cas(&aspeed_udc_get_data(dev)->reset_pending, 1, 0)) {
+		udc_submit_event(dev, UDC_EVT_RESET, 0);
+	}
+
 	if (udc_ctrl_stage_is_status_out(dev)) {
 		buf = udc_buf_get(dev, USB_CONTROL_EP_OUT);
 		if (buf) {
@@ -396,6 +421,20 @@ static int aspeed_udc_handle_in(const struct device *dev, uint8_t ep)
 	}
 
 	ep_data = &priv->ep_data[hw_ep];
+
+	/*
+	 * The EP ACK/STALL interrupt also fires when a halted endpoint
+	 * answers an IN token with STALL. No transfer is in flight then, so
+	 * the buffer at the head of the queue (e.g. a CSW queued while
+	 * halted) must not be treated as partially sent. EP0 is not checked:
+	 * its STALL is cleared by the next SETUP, which also restarts the
+	 * control transfer.
+	 */
+	if (hw_ep != 0 && !udc_ep_is_busy(dev, ep)) {
+		LOG_DBG("ep 0x%02x: ignore IN event, no transfer in flight", ep);
+		return -ENODATA;
+	}
+
 	buf = udc_buf_peek(dev, ep);
 	if (!buf) {
 		return -ENODATA;
@@ -416,6 +455,7 @@ static int aspeed_udc_handle_in(const struct device *dev, uint8_t ep)
 
 	buf = udc_buf_get(dev, ep);
 	udc_ep_set_busy(dev, ep, false);
+	ep_data->tx_last = 0;
 
 	if (ep == USB_CONTROL_EP_IN) {
 		if (udc_ctrl_stage_is_status_in(dev) ||
@@ -583,7 +623,16 @@ static void aspeed_udc_bus_reset(const struct device *dev)
 	}
 
 	sys_write32(0, aspeed_udc_base(dev) + ASPEED_USB_EP0_CTRL);
+	/* Do not rely on the hardware to clear the device address */
+	sys_write32(0, aspeed_udc_base(dev) + ASPEED_USB_CONF);
+
+	/*
+	 * Report the reset now so the stack and the classes leave the
+	 * configured state at once, and again on the first SETUP to update
+	 * the speed (see aspeed_udc_handle_setup()).
+	 */
 	udc_submit_event(dev, UDC_EVT_RESET, 0);
+	atomic_set(&priv->reset_pending, 1);
 }
 
 static void aspeed_udc_isr(const void *arg)
@@ -733,6 +782,8 @@ static int aspeed_udc_ep_clear_halt(const struct device *dev,
 
 		sys_write32(sys_read32(ep_reg + ASPEED_EP_CONFIG) & ~EP_SET_EP_STALL,
 			    ep_reg + ASPEED_EP_CONFIG);
+		/* USB 2.0 9.4.5: ClearFeature(ENDPOINT_HALT) resets toggle to DATA0 */
+		aspeed_udc_ep_reset_toggle(dev, hw_ep);
 	}
 
 	cfg->stat.halted = false;
@@ -799,6 +850,7 @@ static int aspeed_udc_ep_enable(const struct device *dev,
 	sys_write32(EP_DMA_DESC_OP_RESET, ep_reg + ASPEED_EP_DMA_CTRL);
 	sys_write32(EP_DMA_SINGLE_DESC, ep_reg + ASPEED_EP_DMA_CTRL);
 	sys_write32(0x0, ep_reg + ASPEED_EP_DMA_STS);
+	aspeed_udc_ep_reset_toggle(dev, hw_ep);
 	sys_write32(ep_conf | EP_ENABLE, ep_reg + ASPEED_EP_CONFIG);
 
 	sys_write32(sys_read32(aspeed_udc_base(dev) + ASPEED_USB_EP_ACK_IER) |
@@ -866,6 +918,7 @@ static int aspeed_udc_disable(const struct device *dev)
 		    base + ASPEED_USB_CTRL);
 	irq_disable(config->irq);
 	k_msgq_purge(&priv->event_msgq);
+	atomic_set(&priv->reset_pending, 0);
 
 	priv->attached = false;
 
@@ -965,7 +1018,17 @@ static int aspeed_udc_unlock(const struct device *dev)
 	return udc_unlock_internal(dev);
 }
 
+static enum udc_bus_speed aspeed_udc_device_speed(const struct device *dev)
+{
+	uint32_t sts = sys_read32(aspeed_udc_base(dev) + ASPEED_USB_STS);
+
+	LOG_DBG("USB STS 0x%08x", sts);
+
+	return (sts & STS_HIGHSPEED) ? UDC_BUS_SPEED_HS : UDC_BUS_SPEED_FS;
+}
+
 static const struct udc_api aspeed_udc_api = {
+	.device_speed = aspeed_udc_device_speed,
 	.ep_enqueue = aspeed_udc_ep_enqueue,
 	.ep_dequeue = aspeed_udc_ep_dequeue,
 	.ep_set_halt = aspeed_udc_ep_set_halt,
