@@ -310,6 +310,17 @@ struct otp_ast27xx_drv_state {
 	 * no real IPC master is ever bound to (see OTP_MASTER_SLOT_COUNT).
 	 */
 	k_tid_t master_thread[OTP_MASTER_SLOT_COUNT];
+	/*
+	 * Serializes every complete multi-register command sequence
+	 * (aspeed_otp_read()/aspeed_otp_write()/aspeed_otp_read_ecc_code())
+	 * across both IPC masters' service threads. Nothing currently
+	 * preempts one thread mid-sequence to let the other run (same
+	 * priority, CONFIG_TIMESLICE_SIZE=0, command path never yields), so
+	 * this isn't fixing an observed bug - it's removing the dependency on
+	 * that scheduling coincidence, which breaks the moment any of those
+	 * three things changes.
+	 */
+	struct k_mutex lock;
 };
 
 static int otp_current_master(const struct otp_ast27xx_drv_state *state)
@@ -692,8 +703,8 @@ static int otp_read_data(const struct device *dev, uint32_t offset, uint32_t *da
  * normal read path other code relies on being left in its default ECC
  * config.
  */
-static int aspeed_otp_read_ecc_code(const struct device *dev, uint32_t offset,
-				    uint32_t *data, uint32_t *ecc_code)
+static int aspeed_otp_read_ecc_code_locked(const struct device *dev, uint32_t offset,
+					   uint32_t *data, uint32_t *ecc_code)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret;
@@ -709,6 +720,19 @@ static int aspeed_otp_read_ecc_code(const struct device *dev, uint32_t offset,
 		*data = sys_read32(cfg->base + OTP_RDATA);
 		*ecc_code = sys_read32(cfg->base + OTP_DBG01) & GENMASK(5, 0);
 	}
+
+	return ret;
+}
+
+static int aspeed_otp_read_ecc_code(const struct device *dev, uint32_t offset,
+				    uint32_t *data, uint32_t *ecc_code)
+{
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int ret;
+
+	k_mutex_lock(&state->lock, K_FOREVER);
+	ret = aspeed_otp_read_ecc_code_locked(dev, offset, data, ecc_code);
+	k_mutex_unlock(&state->lock);
 
 	return ret;
 }
@@ -817,7 +841,7 @@ int otp_prog_multi_data(const struct device *dev, uint32_t offset, uint32_t *dat
 	return ret;
 }
 
-static int aspeed_otp_read(const struct device *dev, uint32_t offset, void *buf, int size)
+static int aspeed_otp_read_locked(const struct device *dev, uint32_t offset, void *buf, int size)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret = 0;
@@ -838,7 +862,19 @@ static int aspeed_otp_read(const struct device *dev, uint32_t offset, void *buf,
 	return ret;
 }
 
-static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf, int size)
+static int aspeed_otp_read(const struct device *dev, uint32_t offset, void *buf, int size)
+{
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int ret;
+
+	k_mutex_lock(&state->lock, K_FOREVER);
+	ret = aspeed_otp_read_locked(dev, offset, buf, size);
+	k_mutex_unlock(&state->lock);
+
+	return ret;
+}
+
+static int aspeed_otp_write_locked(const struct device *dev, uint32_t offset, void *buf, int size)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret;
@@ -932,6 +968,18 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 			break;
 		}
 	}
+
+	return ret;
+}
+
+static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf, int size)
+{
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	int ret;
+
+	k_mutex_lock(&state->lock, K_FOREVER);
+	ret = aspeed_otp_write_locked(dev, offset, buf, size);
+	k_mutex_unlock(&state->lock);
 
 	return ret;
 }
@@ -1185,7 +1233,11 @@ static void otp_lock_master_access(const struct device *dev)
 static int otp_ast27xx_init(const struct device *dev)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
 	int rc;
+
+	/* Must be ready before anything below can call a locked entry point */
+	k_mutex_init(&state->lock);
 
 	otp_unlock(dev);
 
@@ -1197,8 +1249,6 @@ static int otp_ast27xx_init(const struct device *dev)
 	}
 
 	aspeed_otp_dump_info(dev);
-
-	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
 
 	LOG_INF("\tGlobal ECC: %s", state->otp_hw_gbl_ecc_effect ? "enabled" : "disabled");
 
