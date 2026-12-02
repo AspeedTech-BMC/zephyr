@@ -13,3 +13,14 @@ config SPIS_ASPEED
 	  Enable the ASPEED SPI slave (SPIS) controller driver. SPIS makes a
 	  region of system memory look like a read-only SPI NOR flash to an
 	  external SPI host.
+
+if SPIS_ASPEED
+
+config SPIS_SHELL_ASPEED
+	bool "ASPEED SPI slave shell commands"
+	default y
+	depends on SHELL
+	help
+	  Enable the "spis" shell command.
+
+endif # SPIS_ASPEED
