@@ -32,8 +32,8 @@
 #define SCU_HPLL_BYPASS			BIT(24)
 #define SCU_HPLL_RESET			BIT(25)
 
-#define SCU_CLK_STOP1_VALID_MASK	(BIT(0) | BIT(2) | BIT(6) | GENMASK(23, 11) | \
-					 GENMASK(30, 29))
+#define SCU_CLK_STOP1_VALID_MASK	(BIT(0) | BIT(2) | BIT(6) | BIT(9) | BIT(10) | \
+					 GENMASK(23, 11) | GENMASK(30, 29))
 #define SCU_CLK_STOP2_VALID_MASK	(GENMASK(7, 0) | BIT(12) | BIT(17) | BIT(18))
 
 #define SCU_CLKSEL1_PCLK_DIV_MASK	GENMASK(20, 18)
@@ -377,6 +377,12 @@ static int ast10x0_g2_clock_control_get_rate(const struct device *dev,
 	case SCU1_CLK_GATE_I3C6CLK:
 	case SCU1_CLK_GATE_I3C7CLK:
 		*rate = ast10x0_g2_get_i3cclk_rate(config->base);
+		break;
+	case SCU1_CLK_GATE_SPIS0CLK:
+		*rate = ast10x0_g2_get_spisclk_rate(config->base, false);
+		break;
+	case SCU1_CLK_GATE_SPIS1CLK:
+		*rate = ast10x0_g2_get_spisclk_rate(config->base, true);
 		break;
 	default:
 		ret = -EINVAL;
