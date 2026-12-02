@@ -1,0 +1,77 @@
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+description: |
+  ASPEED AST10x0-G2 SPI slave (SPIS) flash-emulation controller.
+
+  SPIS makes a region of system memory look like a read-only SPI NOR flash
+  to an external SPI host. It is not a SPI bus controller: firmware never
+  exchanges data with the host, so the node takes no children.
+
+compatible: "aspeed,ast10x0-g2-spis"
+
+include: [base.yaml, pinctrl-device.yaml, reset-device.yaml]
+
+properties:
+  reg:
+    required: true
+
+  clocks:
+    required: true
+    description: |
+      SCU clock gate of the controller. The driver starts it at init. While
+      it is stopped, the registers and the buffer fill still work, but the
+      SPI engine does not respond to the host.
+
+  resets:
+    required: true
+    description: |
+      SCU reset of the controller. The driver deasserts it at init and
+      never asserts it, so protection set by an earlier boot stage stays.
+
+  pinctrl-0:
+    required: true
+
+  pinctrl-names:
+    required: true
+
+  aspeed,ckdly:
+    type: int
+    default: 0
+    enum: [0, 1, 2, 3]
+    description: |
+      CONFIG.CKDLY: extra engine-clock delay of the input sample point after
+      the synchronized SCK rising edge. Does not affect output timing.
+
+  aspeed,addr-mode:
+    type: string
+    default: "host"
+    enum:
+      - "host"
+      - "3-byte"
+      - "4-byte"
+    description: |
+      Address length policy.
+      - "host": the host switches modes with EN4B (B7h) / EX4B (E9h).
+      - "3-byte" / "4-byte": the mode is forced and EN4B / EX4B are ignored.
+
+  aspeed,dummy-cycles:
+    type: array
+    default: [8, 8, 8, 8, 8, 8, 8]
+    description: |
+      Dummy clocks (1 to 8) for each opcode with a dummy phase, in this
+      order: 5Ah (SFDP), 0Bh, 3Bh, 6Bh, 0Ch, 3Ch, 6Ch. Must match what
+      the host expects.
+
+  aspeed,status-byte:
+    type: int
+    default: 0x40
+    description: |
+      Byte returned for RDSR (05h).
+
+  jedec-id:
+    type: uint8-array
+    description: |
+      Bytes returned for RDID (9Fh), starting with the manufacturer ID.
+      Written to the start of the Info RAM at init. The rest of the
+      Info RAM is cleared.

@@ -1,0 +1,15 @@
+# ASPEED SPI slave (SPIS) flash-emulation controller
+
+# Copyright (c) 2026 ASPEED Technology Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+config SPIS_ASPEED
+	bool "ASPEED SPI slave flash-emulation driver"
+	default y
+	depends on DT_HAS_ASPEED_AST10X0_G2_SPIS_ENABLED
+	select PINCTRL
+	select RESET
+	help
+	  Enable the ASPEED SPI slave (SPIS) controller driver. SPIS makes a
+	  region of system memory look like a read-only SPI NOR flash to an
+	  external SPI host.

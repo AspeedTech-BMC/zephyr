@@ -7,3 +7,27 @@
 #include <arm/aspeed/ast10x0-g2.dtsi>
 
 /* AST1040-specific nodes go here. */
+
+/ {
+	soc {
+		spis0: spis@74c2e000 {
+			compatible = "aspeed,ast10x0-g2-spis";
+			reg = <0x74c2e000 0x200>;
+			clocks = <&sysclk SCU1_CLK_GATE_SPIS0CLK>;
+			resets = <&sysrst SCU1_RESET_SPIS0>;
+			pinctrl-0 = <pinctrl_spis0_default pinctrl_spis0_quad_default>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+
+		spis1: spis@74c2f000 {
+			compatible = "aspeed,ast10x0-g2-spis";
+			reg = <0x74c2f000 0x200>;
+			clocks = <&sysclk SCU1_CLK_GATE_SPIS1CLK>;
+			resets = <&sysrst SCU1_RESET_SPIS1>;
+			pinctrl-0 = <pinctrl_spis1_default pinctrl_spis1_quad_default>;
+			pinctrl-names = "default";
+			status = "disabled";
+		};
+	};
+};
