@@ -96,7 +96,7 @@ LOG_MODULE_REGISTER(otp_ast2700, CONFIG_LOG_DEFAULT_LEVEL);
  */
 #define OTP_DAP_RQ			0x530
 #define OTP_NORMAL_TIMING		0x04096e01u
-#define OTP_SCREEN_IREF			0x0f
+#define OTP_SCREEN_IREF			0xa
 #define OTP_MARGIN_TIMING		((OTP_NORMAL_TIMING & ~0x1Fu) | OTP_SCREEN_IREF)
 
 /* OTP_DAP_RQ bits[11:8]: VRR level. Default 0xe selects VRR = 2.0V. */
