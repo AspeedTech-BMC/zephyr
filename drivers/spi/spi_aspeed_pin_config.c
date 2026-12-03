@@ -186,8 +186,8 @@ void ast10x0_g2_spi_proprietary_config_init(const struct aspeed_spi_config *conf
 	}
 
 	/* SPIF0 pins: disable pull-up and pull-down */
-	sys_write32(0x02050201, 0x74c025FC);
-	sys_write32(0x02040205, 0x74c02600);
+	sys_write32(0x02010201, 0x74c025FC);
+	sys_write32(0x02040201, 0x74c02600);
 	sys_write32(0x02050205, 0x74c025CC);
 	sys_write32(0x02050205, 0x74c025D0);
 	sys_write32(0x02040205, 0x74c025D4);
@@ -199,8 +199,8 @@ void ast10x0_g2_spi_proprietary_config_init(const struct aspeed_spi_config *conf
 	sys_write32(0x02040205, 0x74c024e4);
 
 	/* SPIF2 pins: disable pull-up and pull-down */
-	sys_write32(0x02050201, 0x74c025F8);
-	sys_write32(0x02050205, 0x74c025FC);
+	sys_write32(0x02010201, 0x74c025F8);
+	sys_write32(0x02010201, 0x74c025FC);
 	sys_write32(0x02050205, 0x74c025A4);
 	sys_write32(0x02050205, 0x74c025A8);
 	sys_write32(0x02040205, 0x74c025AC);
