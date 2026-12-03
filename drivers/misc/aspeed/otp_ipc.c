@@ -20,6 +20,14 @@ LOG_MODULE_REGISTER(otp_ipc, CONFIG_MISC_ASPEED_LOG_LEVEL);
  */
 extern void otp_ast2700_bind_master(const struct device *dev, int master);
 
+/*
+ * Direct hook into the AST2700 OTP driver (not part of struct
+ * otp_driver_api): burns a word range one word at a time through the
+ * single-word ECC-safe path instead of otp_program_multi's HW batch
+ * command - see the comment above its definition in otp_ast2700.c.
+ */
+extern int otp_ast2700_program_seq(const struct device *dev, uint32_t offset, void *buf, int size);
+
 #define IPC_DEV_SSP_BOOTMCU		"ipc1@400"
 #define IPC_DEV_NS_CA35_BOOTMCU		"ipc1@200"
 #define OTP_DEV				DEVICE_DT_GET(DT_INST(0, aspeed_ast27xx_otp))
@@ -68,6 +76,7 @@ static const uint8_t otp_ipc_op_allowed_masters[] = {
 	[OTP_IPC_OP_READ_ECC_CODE] = OTP_IPC_MASTERS_ALL,
 	[OTP_IPC_OP_GET_REGION_PROTECT] = OTP_IPC_MASTERS_ALL,
 	[OTP_IPC_OP_GET_RBP_INFO] = OTP_IPC_MASTERS_ALL,
+	[OTP_IPC_OP_PROGRAM_SEQ] = OTP_IPC_MASTERS_ALL,
 };
 
 /*
@@ -349,6 +358,27 @@ static void otp_ipc_cb(const struct device *ipmdev, void *user_data,
 			data[i] = ((uint16_t *)&req[2])[i];
 
 		status = otp_program_multi(dev, addr, data, count);
+		break;
+	}
+	case OTP_IPC_OP_PROGRAM_SEQ: {
+		uint16_t data[OTP_IPC_PROGRAM_MAX_WORDS];
+
+		if (count > OTP_IPC_PROGRAM_MAX_WORDS) {
+			status = -EINVAL;
+			break;
+		}
+
+		if (!otp_ipc_region_allowed(dev, master, addr, count)) {
+			LOG_WRN("otp_ipc: dev=%s op=%u addr=0x%x count=%u region denied",
+				ipmdev->name, op, addr, count);
+			status = -EACCES;
+			break;
+		}
+
+		for (uint32_t i = 0; i < count; i++)
+			data[i] = ((uint16_t *)&req[2])[i];
+
+		status = otp_ast2700_program_seq(dev, addr, data, count);
 		break;
 	}
 	case OTP_IPC_OP_ECC_GET_STATUS: {

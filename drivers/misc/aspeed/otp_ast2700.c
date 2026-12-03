@@ -1009,6 +1009,48 @@ static int aspeed_otp_write(const struct device *dev, uint32_t offset, void *buf
 	return ret;
 }
 
+/*
+ * Burns each word individually through aspeed_otp_write_locked()'s size==1
+ * path (ECC mismatch pre-check, then a single OTP_CMD_PROG per word),
+ * rather than otp_program_multi's OTP_CMD_PROG_MULTI HW batch command -
+ * that batch path skips the pre-check and is only safe for ECC-less
+ * regions (RBP is its only real caller). Stops at the first word that
+ * fails rather than pressing on into the rest of the buffer.
+ *
+ * Not part of struct otp_driver_api - like otp_ast2700_bind_master(), this
+ * is a direct hook for otp_ipc.c, which only ever targets this AST2700
+ * driver.
+ */
+int otp_ast2700_program_seq(const struct device *dev, uint32_t offset, void *buf, int size)
+{
+	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;
+	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	int ret;
+
+	if (size == 0)
+		return -EINVAL;
+
+	k_mutex_lock(&state->lock, K_FOREVER);
+
+	for (int i = 0; i < size; i++) {
+		if (cfg->gran_bits == 32) {
+			uint32_t word = ((uint32_t *)buf)[i];
+
+			ret = aspeed_otp_write_locked(dev, offset + i, &word, 1);
+		} else {
+			uint16_t word = ((uint16_t *)buf)[i];
+
+			ret = aspeed_otp_write_locked(dev, offset + i, &word, 1);
+		}
+		if (ret)
+			break;
+	}
+
+	k_mutex_unlock(&state->lock);
+
+	return ret;
+}
+
 static int aspeed_otp_ecc_init(const struct device *dev)
 {
 	struct otp_ast27xx_drv_state *state = (struct otp_ast27xx_drv_state *)dev->data;

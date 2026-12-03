@@ -37,6 +37,15 @@
  *                    16-bit OTP words to burn, packed 2 per word
  * Program response: word0 = status
  *
+ * PROGRAM_SEQ request/response: same wire format as PROGRAM above, word1
+ * packs OTP_IPC_OP_PROGRAM_SEQ instead. Burns each word individually
+ * through the single-word ECC-safe path (mismatch pre-check before each
+ * OTP_CMD_PROG) instead of PROGRAM's OTP_CMD_PROG_MULTI HW batch command -
+ * that batch path skips the pre-check and is only safe for ECC-less
+ * regions (RBP is its only real caller). Slower, but safe to use on any
+ * region. Stops at the first word that fails; word0 carries that word's
+ * status.
+ *
  * ECC_GET_STATUS request:  word1 = pack(OTP_IPC_OP_ECC_GET_STATUS, 0)
  * ECC_GET_STATUS response: word0 = status, word1 = enum otp_ecc_global_status
  * (0=disabled, 1=on because software temporarily enabled it, 2=on because
@@ -100,6 +109,7 @@ enum otp_ipc_op {
 	OTP_IPC_OP_READ_ECC_CODE,
 	OTP_IPC_OP_GET_REGION_PROTECT,
 	OTP_IPC_OP_GET_RBP_INFO,
+	OTP_IPC_OP_PROGRAM_SEQ,
 };
 
 /*
