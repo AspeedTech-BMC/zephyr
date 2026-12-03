@@ -694,17 +694,24 @@ static int otp_read_data(const struct device *dev, uint32_t offset, uint32_t *da
 }
 
 /*
- * Raw (non-ECC) read used to probe a word's hardware ECC code directly,
- * independent of the addressed region's own ECC policy. Always reads in
- * normal mode regardless of this caller's own read-mode preference, since
- * this probes what's actually burned, not what a margin-screening session
- * is currently looking at. No restore-to-default call afterward - unlike
- * otp_read_data(), this is a standalone diagnostic read, not part of the
- * normal read path other code relies on being left in its default ECC
- * config.
+ * Raw read that asks for ECC decode/correction to be bypassed (always reads
+ * in normal mode, writes OTP_ECC_EN=0), used when a caller needs the actual
+ * stored bits regardless of whether they're currently ECC-consistent.
+ * otp_read_data() would apply ECC decode whenever the region has ECC active
+ * and fail outright (uncorrectable ECC error) on a word that was burned
+ * before ECC was turned on for it - exactly the word a caller comparing
+ * against a pending program value needs to be able to read back. No
+ * restore-to-default call afterward - unlike otp_read_data(), this is a
+ * standalone raw read, not part of the normal read path other code relies
+ * on being left in its default ECC config.
+ *
+ * If state->otp_hw_gbl_ecc_effect is set (the hardware strap forces ECC
+ * globally), this request is effectively moot: every word was always
+ * burned through the ECC-protected path, and the hardware still runs ECC
+ * decode on the read regardless of OTP_ECC_EN here, so this still comes
+ * back as an ECC read in that case.
  */
-static int aspeed_otp_read_ecc_code_locked(const struct device *dev, uint32_t offset,
-					   uint32_t *data, uint32_t *ecc_code)
+static int otp_read_data_raw(const struct device *dev, uint32_t offset, uint32_t *data)
 {
 	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
 	int ret;
@@ -716,10 +723,21 @@ static int aspeed_otp_read_ecc_code_locked(const struct device *dev, uint32_t of
 
 	sys_write32(OTP_CMD_READ, cfg->base + OTP_CMD);
 	ret = wait_complete(dev);
-	if (!ret) {
+	if (!ret)
 		*data = sys_read32(cfg->base + OTP_RDATA);
+
+	return ret;
+}
+
+static int aspeed_otp_read_ecc_code_locked(const struct device *dev, uint32_t offset,
+					   uint32_t *data, uint32_t *ecc_code)
+{
+	struct otp_ast27xx_config *cfg = (struct otp_ast27xx_config *)dev->config;
+	int ret;
+
+	ret = otp_read_data_raw(dev, offset, data);
+	if (!ret)
 		*ecc_code = sys_read32(cfg->base + OTP_DBG01) & GENMASK(5, 0);
-	}
 
 	return ret;
 }
@@ -908,11 +926,18 @@ static int aspeed_otp_write_locked(const struct device *dev, uint32_t offset, vo
 			 * existing value ORs stale bits into the stored word and leaves
 			 * its ECC code inconsistent, which surfaces later as an
 			 * uncorrectable ECC error on read.
+			 *
+			 * Reads raw (bypassing ECC decode) rather than via
+			 * otp_read_data(): a word burned before ECC was turned on
+			 * for this region has no valid ECC code yet, so an
+			 * ECC-decoded read would fail outright here and block a
+			 * legitimate catch-up burn before the mismatch check even
+			 * runs.
 			 */
 			if (otp_region_ecc_active(dev, offset)) {
 				uint32_t rdata;
 
-				ret = otp_read_data(dev, offset, &rdata);
+				ret = otp_read_data_raw(dev, offset, &rdata);
 				if (ret)
 					return ret;
 
